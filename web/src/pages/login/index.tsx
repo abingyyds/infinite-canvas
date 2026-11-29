@@ -1,11 +1,55 @@
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import { App, Button, Form, Input, Segmented, Space } from "antd";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { fetchCurrentUser } from "@/services/api/auth";
+import { fetchCurrentUser, fetchTurnstileConfig, type TurnstileConfig } from "@/services/api/auth";
 import { useSettingsStore } from "@/stores/use-settings-store";
 import { useUserStore } from "@/stores/use-user-store";
+
+type TurnstileApi = {
+    render: (
+        container: HTMLElement,
+        options: {
+            sitekey: string;
+            theme?: "light" | "dark" | "auto";
+            callback?: (token: string) => void;
+            "expired-callback"?: () => void;
+            "error-callback"?: () => void;
+        },
+    ) => string;
+    reset: (widgetId?: string) => void;
+    remove: (widgetId?: string) => void;
+};
+
+declare global {
+    interface Window {
+        turnstile?: TurnstileApi;
+    }
+}
+
+const TURNSTILE_SCRIPT_ID = "cf-turnstile-api-script";
+
+function loadTurnstileScript(): Promise<TurnstileApi | null> {
+    if (typeof window === "undefined") return Promise.resolve(null);
+    if (window.turnstile) return Promise.resolve(window.turnstile);
+    return new Promise((resolve) => {
+        const existing = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
+        if (existing) {
+            existing.addEventListener("load", () => resolve(window.turnstile ?? null), { once: true });
+            existing.addEventListener("error", () => resolve(null), { once: true });
+            return;
+        }
+        const script = document.createElement("script");
+        script.id = TURNSTILE_SCRIPT_ID;
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.async = true;
+        script.defer = true;
+        script.onload = () => resolve(window.turnstile ?? null);
+        script.onerror = () => resolve(null);
+        document.head.appendChild(script);
+    });
+}
 
 type LoginFormValues = {
     username: string;
@@ -56,8 +100,68 @@ export default function LoginPage() {
     const linuxDoEnabled = settings?.auth?.linuxDo?.enabled === true;
     const allowRegister = settings?.auth?.allowRegister !== false;
     const [mode, setMode] = useState<"login" | "register">("login");
+    const [turnstileConfig, setTurnstileConfig] = useState<TurnstileConfig>({ enabled: false, siteKey: "" });
+    const [turnstileToken, setTurnstileToken] = useState("");
+    const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+    const turnstileWidgetIdRef = useRef<string | null>(null);
     const redirect = safeRedirect(searchParams.get("redirect"));
     const siteHost = safeSiteHost(searchParams.get("siteHost") || searchParams.get("site_host")) || referrerHost();
+
+    useEffect(() => {
+        let cancelled = false;
+        void fetchTurnstileConfig()
+            .then((cfg) => {
+                if (!cancelled && cfg?.enabled && cfg?.siteKey) {
+                    setTurnstileConfig({ enabled: true, siteKey: cfg.siteKey });
+                }
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const resetTurnstile = useCallback(() => {
+        setTurnstileToken("");
+        if (turnstileWidgetIdRef.current && window.turnstile) {
+            try {
+                window.turnstile.reset(turnstileWidgetIdRef.current);
+            } catch {}
+        }
+    }, []);
+
+    useEffect(() => {
+        if (mode !== "login" || !turnstileConfig.enabled || !turnstileConfig.siteKey) {
+            return;
+        }
+        let disposed = false;
+        void loadTurnstileScript().then((api) => {
+            if (disposed || !api || !turnstileContainerRef.current) return;
+            if (turnstileWidgetIdRef.current) {
+                try {
+                    api.remove(turnstileWidgetIdRef.current);
+                } catch {}
+                turnstileWidgetIdRef.current = null;
+            }
+            turnstileWidgetIdRef.current = api.render(turnstileContainerRef.current, {
+                sitekey: turnstileConfig.siteKey,
+                theme: "auto",
+                callback: (token) => setTurnstileToken(token),
+                "expired-callback": () => setTurnstileToken(""),
+                "error-callback": () => setTurnstileToken(""),
+            });
+        });
+        return () => {
+            disposed = true;
+            if (turnstileWidgetIdRef.current && window.turnstile) {
+                try {
+                    window.turnstile.remove(turnstileWidgetIdRef.current);
+                } catch {}
+                turnstileWidgetIdRef.current = null;
+            }
+            setTurnstileToken("");
+        };
+    }, [mode, turnstileConfig.enabled, turnstileConfig.siteKey]);
 
     useEffect(() => {
         const token = searchParams.get("token");
@@ -85,11 +189,24 @@ export default function LoginPage() {
                 message.error("两次输入的密码不一致");
                 return;
             }
+            if (mode === "login" && turnstileConfig.enabled && !turnstileToken) {
+                message.error("请先完成人机验证");
+                return;
+            }
             const action = mode === "register" ? register : login;
-            await action({ username: values.username, password: values.password, twoFactorCode: values.twoFactorCode, siteHost });
+            await action({
+                username: values.username,
+                password: values.password,
+                twoFactorCode: values.twoFactorCode,
+                siteHost,
+                turnstileToken: mode === "login" ? turnstileToken : undefined,
+            });
             message.success(mode === "register" ? "注册成功" : "登录成功");
             navigate(redirect, { replace: true });
         } catch (error) {
+            if (mode === "login" && turnstileConfig.enabled) {
+                resetTurnstile();
+            }
             message.error(error instanceof Error ? error.message : "登录失败");
         }
     };
@@ -141,6 +258,11 @@ export default function LoginPage() {
                         <Form.Item name="confirmPassword" label={<span className="font-medium text-stone-800 dark:text-stone-200">确认密码</span>} rules={[{ required: true, message: "请再次输入密码" }]}>
                             <Input.Password prefix={<LockOutlined />} autoComplete="new-password" />
                         </Form.Item>
+                    ) : null}
+                    {mode === "login" && turnstileConfig.enabled ? (
+                        <div className="mb-4 flex min-h-[65px] justify-center">
+                            <div ref={turnstileContainerRef} />
+                        </div>
                     ) : null}
                     <Space orientation="vertical" size={12} style={{ width: "100%" }}>
                         <Button block type="primary" htmlType="submit" loading={isLoading}>

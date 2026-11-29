@@ -87,6 +87,10 @@ func Login(w http.ResponseWriter, r *http.Request) {
 	OK(w, session)
 }
 
+func TurnstileConfig(w http.ResponseWriter, _ *http.Request) {
+	OK(w, service.GetGatewayTurnstileConfig())
+}
+
 func GatewayStatus(w http.ResponseWriter, r *http.Request) {
 	user, ok := service.UserFromContext(r.Context())
 	if !ok {

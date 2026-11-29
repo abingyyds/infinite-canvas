@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +39,77 @@ type GatewayStatus struct {
 	Connected bool                  `json:"connected"`
 	Account   *GatewayAccountPublic `json:"account"`
 	Models    []string              `json:"models"`
+}
+
+type GatewayTurnstileConfig struct {
+	Enabled bool   `json:"enabled"`
+	SiteKey string `json:"siteKey"`
+}
+
+var (
+	gatewayTurnstileCacheMu      sync.Mutex
+	gatewayTurnstileCacheValue   GatewayTurnstileConfig
+	gatewayTurnstileCacheExpires time.Time
+)
+
+func GetGatewayTurnstileConfig() GatewayTurnstileConfig {
+	now := time.Now()
+	gatewayTurnstileCacheMu.Lock()
+	if !gatewayTurnstileCacheExpires.IsZero() && now.Before(gatewayTurnstileCacheExpires) {
+		cached := gatewayTurnstileCacheValue
+		gatewayTurnstileCacheMu.Unlock()
+		return cached
+	}
+	gatewayTurnstileCacheMu.Unlock()
+
+	for _, source := range DefaultGatewayLoginSources() {
+		statusURL := apiBaseURL(source.BaseURL) + "/api/status"
+		res, err := gatewayJSON(http.MethodGet, statusURL, gatewaySiteHeaders(source.SiteHost), nil)
+		if err != nil {
+			continue
+		}
+		var payload struct {
+			Data struct {
+				TurnstileCheck   bool   `json:"turnstile_check"`
+				TurnstileSiteKey string `json:"turnstile_site_key"`
+			} `json:"data"`
+			TurnstileCheck   bool   `json:"turnstile_check"`
+			TurnstileSiteKey string `json:"turnstile_site_key"`
+		}
+		decodeErr := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&payload)
+		_ = res.Body.Close()
+		if decodeErr != nil || res.StatusCode >= 400 {
+			continue
+		}
+		check := payload.Data.TurnstileCheck || payload.TurnstileCheck
+		siteKey := strings.TrimSpace(payload.Data.TurnstileSiteKey)
+		if siteKey == "" {
+			siteKey = strings.TrimSpace(payload.TurnstileSiteKey)
+		}
+		result := GatewayTurnstileConfig{
+			Enabled: check && siteKey != "",
+			SiteKey: "",
+		}
+		if result.Enabled {
+			result.SiteKey = siteKey
+		}
+		gatewayTurnstileCacheMu.Lock()
+		gatewayTurnstileCacheValue = result
+		gatewayTurnstileCacheExpires = now.Add(60 * time.Second)
+		gatewayTurnstileCacheMu.Unlock()
+		return result
+	}
+
+	envKey := strings.TrimSpace(os.Getenv("TURNSTILE_SITE_KEY"))
+	fallback := GatewayTurnstileConfig{
+		Enabled: envKey != "",
+		SiteKey: envKey,
+	}
+	gatewayTurnstileCacheMu.Lock()
+	gatewayTurnstileCacheValue = fallback
+	gatewayTurnstileCacheExpires = now.Add(15 * time.Second)
+	gatewayTurnstileCacheMu.Unlock()
+	return fallback
 }
 
 type GatewayAccountPublic struct {

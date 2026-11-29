@@ -28,6 +28,15 @@ export type AuthPayload = {
     turnstileToken?: string;
 };
 
+export type TurnstileConfig = {
+    enabled: boolean;
+    siteKey: string;
+};
+
+export async function fetchTurnstileConfig() {
+    return apiGet<TurnstileConfig>("/api/auth/turnstile-config");
+}
+
 export async function login(payload: AuthPayload) {
     return apiPost<AuthSession>("/api/auth/login", payload);
 }
