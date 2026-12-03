@@ -3,7 +3,7 @@ services:
     image: infinite-canvas:local
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.v1
     ports:
       - "3000:3000"
     restart: unless-stopped

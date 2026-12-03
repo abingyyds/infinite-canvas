@@ -2,6 +2,7 @@ services:
   - type: web
     name: infinite-canvas
     runtime: docker
+    dockerfilePath: ./Dockerfile.v1
     plan: free
     autoDeployTrigger: off
     healthCheckPath: /
