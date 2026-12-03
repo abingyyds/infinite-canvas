@@ -41,7 +41,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml VERSION CHANGELOG.md ./
 COPY apps ./apps
 COPY packages ./packages
 COPY plugins ./plugins
-RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts --store-dir=/pnpm/store
+RUN pnpm install --frozen-lockfile --ignore-scripts --store-dir=/pnpm/store
 RUN pnpm --filter @infinite-canvas/web build
 
 FROM nginx:1.27-alpine AS hosted-v1
