@@ -13,7 +13,7 @@ function sourceKey(record: BrowserPlugin) {
 /**
  * 浏览器只读取 npm 包内预构建的客户端入口，不执行安装脚本或加载 Node 依赖。
  */
-export function createBrowserPlugins(): PluginAdapter {
+export function createBrowserPlugins(trustedOnly = false): PluginAdapter {
     const collection = storage.pluginData("plugin-manager");
     let pending: Promise<unknown> = Promise.resolve();
     const write = <T>(action: () => Promise<T>) => {
@@ -94,7 +94,7 @@ export function createBrowserPlugins(): PluginAdapter {
         }
         return record;
     });
-    return {
+    const adapter: PluginAdapter = {
         list: records,
         config,
         index: async () => fetchPluginIndex(fetchResource, (await config()).registry),
@@ -165,5 +165,17 @@ export function createBrowserPlugins(): PluginAdapter {
             if (!record || record.package.version !== version || generation !== undefined && generation !== record.clientFiles?.generation || asset === undefined) throw new PluginError("PLUGIN_NOT_FOUND");
             return asset;
         },
+    };
+    if (!trustedOnly) return adapter;
+    const unavailable = async () => { throw new Error("托管版仅运行内置工作台插件"); };
+    return {
+        ...adapter,
+        list: async () => [],
+        install: unavailable,
+        inspectPackage: unavailable,
+        installPackage: unavailable,
+        source: unavailable,
+        clientFile: unavailable,
+        asset: unavailable,
     };
 }

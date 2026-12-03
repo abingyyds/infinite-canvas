@@ -72,6 +72,9 @@
     "./pages/*": "./src/pages/*/index.tsx",
     "./startup/*": "./src/startup/*.ts",
     "./services/*": "./src/services/*.ts",
+    "./stores/use-config-store": "./src/stores/use-config-store.ts",
+    "./stores/canvas/use-canvas-store": "./src/stores/canvas/use-canvas-store.ts",
+    "./utils/indexed-db": "./src/utils/indexed-db.ts",
     "./lib/*": "./src/lib/*.ts",
     "./constant/*": "./src/constant/*.ts"
   }

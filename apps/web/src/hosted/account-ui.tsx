@@ -1,0 +1,136 @@
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Wallet } from "lucide-react";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
+import { applicationActions } from "@infinite-canvas/plugin-sdk/builtin";
+import { builtinPlugin } from "@infinite-canvas/workbench/lib/plugins/registry";
+import { getHostedAccount, goData, loadHostedSettings, logoutHosted, safeHostedRedirect, submitHostedLogin, subscribeHostedAccount } from "./api";
+
+type Turnstile = {
+    render: (element: HTMLElement, options: { sitekey: string; callback: (value: string) => void; "expired-callback": () => void; "error-callback": () => void }) => string;
+    remove: (widget: string) => void;
+    reset: (widget: string) => void;
+};
+const turnstile = () => (window as Window & { turnstile?: Turnstile }).turnstile;
+let turnstileLoad: Promise<Turnstile> | undefined;
+
+function loadTurnstile() {
+    const existing = turnstile();
+    if (existing) return Promise.resolve(existing);
+    if (turnstileLoad) return turnstileLoad;
+    turnstileLoad = new Promise<Turnstile>((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.async = true;
+        script.onload = () => {
+            const api = turnstile();
+            if (api) resolve(api);
+            else reject(new Error("验证组件无法启动"));
+        };
+        script.onerror = () => reject(new Error("验证组件加载失败，请刷新后重试"));
+        document.head.append(script);
+    });
+    return turnstileLoad;
+}
+
+function HostedAccountAction() {
+    const { user, expired } = useSyncExternalStore(subscribeHostedAccount, getHostedAccount);
+    const { pathname, search } = useLocation();
+    return (
+        <div className="flex min-w-0 items-center gap-1.5">
+            {user && <span className="inline-flex shrink-0 items-center gap-1 text-xs" title="站点额度"><Wallet size={14} />{user.credits.toLocaleString("zh-CN")}</span>}
+            {user && !expired ? <Button size="sm" variant="ghost" onClick={logoutHosted} title={user.displayName || user.username}>退出</Button>
+                : pathname !== "/login" && <Link to={`/login?redirect=${encodeURIComponent(pathname + search)}`} className="shrink-0 rounded-md px-2 py-1 text-sm hover:bg-accent">{expired ? "重新登录" : "登录"}</Link>}
+        </div>
+    );
+}
+
+export function registerHostedAccountAction() {
+    builtinPlugin.extensions.contribute(applicationActions, {
+        id: "builtin:hosted-account",
+        value: { transform: ({ target, items }) => target.region === "status" ? [...items, {
+            id: "builtin:hosted-account", type: "content", title: "站点账户", content: <HostedAccountAction />,
+        }] : [...items] },
+    });
+}
+
+export function HostedLoginPage() {
+    const [search] = useSearchParams();
+    const redirect = safeHostedRedirect(search.get("redirect"));
+    const [mode, setMode] = useState<"login" | "register">("login");
+    const [settings, setSettings] = useState<{ allowRegister: boolean | null; linuxDo: { enabled: boolean } }>();
+    const [challenge, setChallenge] = useState<{ enabled: boolean; siteKey: string }>();
+    const [proof, setProof] = useState("");
+    const [error, setError] = useState(search.get("error") || "");
+    const [busy, setBusy] = useState(false);
+    const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
+    const container = useRef<HTMLDivElement>(null);
+    const widget = useRef<string | null>(null);
+
+    useEffect(() => {
+        let active = true;
+        void loadHostedSettings().then((value) => { if (active) setSettings(value.auth); }).catch(() => {});
+        void goData<{ enabled: boolean; siteKey: string }>("/api/auth/turnstile-config").then((config) => {
+            if (active) setChallenge(config);
+        }).catch(() => { if (active) setError("登录设置加载失败，请刷新后重试"); });
+        return () => { active = false; };
+    }, []);
+
+    useEffect(() => {
+        setProof("");
+        if (mode !== "login" || !challenge?.enabled || !challenge.siteKey) return;
+        let active = true;
+        void loadTurnstile().then((api) => {
+            if (!active || !container.current) return;
+            widget.current = api.render(container.current, {
+                sitekey: challenge.siteKey, callback: setProof,
+                "expired-callback": () => setProof(""), "error-callback": () => setProof(""),
+            });
+        }).catch((failure) => { if (active) setError(failure.message); });
+        return () => {
+            active = false;
+            if (widget.current !== null) turnstile()?.remove(widget.current);
+            widget.current = null;
+        };
+    }, [challenge, mode]);
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        setBusy(true);
+        setError("");
+        try {
+            await submitHostedLogin(mode, {
+                username: String(values.get("username") || "").trim(),
+                password: String(values.get("password") || ""),
+                turnstileToken: mode === "login" ? proof || undefined : undefined,
+                twoFactorCode: String(values.get("otp") || "").trim() || undefined,
+            }, redirect);
+        } catch (failure) {
+            const message = failure instanceof Error ? failure.message : "登录失败";
+            if (/二次验证|双重验|双因素|两步验证|2FA/i.test(message)) setNeedsTwoFactor(true);
+            setError(message);
+            if (widget.current !== null) turnstile()?.reset(widget.current);
+            setProof("");
+        } finally { setBusy(false); }
+    }
+
+    return <main className="h-full overflow-auto p-6">
+        <div className="mx-auto max-w-sm pt-16">
+            <h1 className="mb-6 text-2xl font-semibold">{mode === "login" ? "登录无限画布" : "注册账号"}</h1>
+            <form onSubmit={submit} className="space-y-4">
+                <label className="block space-y-1.5 text-sm"><span>用户名</span><Input name="username" autoComplete="username" required /></label>
+                <label className="block space-y-1.5 text-sm"><span>密码</span><Input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required /></label>
+                {mode === "login" && needsTwoFactor && <label className="block space-y-1.5 text-sm"><span>二次验证码</span><Input name="otp" autoComplete="one-time-code" required /></label>}
+                {mode === "login" && challenge?.enabled && <div ref={container} />}
+                {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+                <Button type="submit" className="w-full" disabled={busy || (mode === "login" && (!challenge || challenge.enabled && !proof))}>{mode === "login" ? "登录" : "注册"}</Button>
+            </form>
+            <div className="mt-4 flex flex-wrap gap-4 text-sm">
+                {settings?.linuxDo.enabled && <a className="underline" href={`/api/auth/linux-do/authorize?redirect=${encodeURIComponent(redirect)}`}>使用 Linux DO 登录</a>}
+                {(mode === "register" || settings && settings.allowRegister !== false) && <button type="button" className="underline" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>{mode === "login" ? "注册账号" : "已有账号，返回登录"}</button>}
+            </div>
+        </div>
+    </main>;
+}

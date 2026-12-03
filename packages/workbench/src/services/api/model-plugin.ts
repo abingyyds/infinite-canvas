@@ -3,6 +3,8 @@ import { modelCapabilityLabels } from "@workbench/constant/labels";
 import { runScript, type ScriptHost } from "@infinite-canvas/model-runtime/script";
 import { assertCallScript, toModelError } from "@infinite-canvas/model-runtime/execute";
 import { createCallScriptSource } from "@infinite-canvas/model-runtime/call-scripts/template";
+import { builtinCallScripts } from "@infinite-canvas/model-runtime/call-scripts/builtin";
+import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 import { useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { normalizeLocalProxyUrl, useConfigStore } from "@workbench/stores/use-config-store";
 
@@ -11,6 +13,12 @@ import type { ModelCall, ModelExecutionConfig } from "@infinite-canvas/shared/mo
 
 import type { GenerateTextOnStepEndCallback, LanguageModelUsage, ModelMessage, StopCondition, TextStreamPart, ToolSet } from "ai";
 import type { TextAgentProtocol } from "@infinite-canvas/shared/model-execution";
+
+let trustedScripts: Set<string> | undefined;
+
+export function useTrustedBrowserScripts() {
+    trustedScripts = new Set(builtinCallScripts.map((script) => script.source));
+}
 
 export type RunPluginArgs = {
     capability: ModelCapability;
@@ -68,6 +76,9 @@ export function createBrowserScriptHost(signal?: AbortSignal): ScriptHost {
         }
     };
     return {
+        validateScript(source) {
+            if (trustedScripts && !trustedScripts.has(source)) throw new ModelExecutionError("MODEL_CONFIG_MISSING", "托管版仅运行内置模型脚本");
+        },
         mapUrl: network.url,
         toBlob,
         toDataUrl: async (source) => {

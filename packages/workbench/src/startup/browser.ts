@@ -10,8 +10,11 @@ import { createBrowserWorkspaceConfig } from "../services/workspace-config/brows
 import { loadWorkspaceConfig } from "../stores/use-workspace-config-store";
 import { initializeStorageInspection } from "../services/storage-inspection/runtime";
 import { createBrowserStorageInspection } from "../services/storage-inspection/browser";
+import { scopeBrowserDatabases } from "../utils/indexed-db";
+import type { ModelAdapter } from "../services/api/models/types";
 
-export async function startBrowser() {
+export async function startBrowser(options: { accountId?: string; hosted?: boolean; withModels?: (models: ModelAdapter) => ModelAdapter | Promise<ModelAdapter> } = {}) {
+    if (options.accountId) scopeBrowserDatabases(options.accountId);
     await prepareBrowserStorage();
     const storage = createBrowserStorage();
     initializeStorage(storage);
@@ -22,11 +25,16 @@ export async function startBrowser() {
     initializeNetwork(createBrowserNetwork());
     // 模型脚本库在导入时读取存储，必须等存储初始化后再加载。
     const { createBrowserModels } = await import("../services/api/models/browser");
+    if (options.hosted) {
+        const { useTrustedBrowserScripts } = await import("../services/api/model-plugin");
+        useTrustedBrowserScripts();
+    }
     const { createBrowserChannels } = await import("../services/channels/browser");
     initializeChannels(createBrowserChannels());
     const { loadChannelConfig } = await import("../stores/use-config-store");
     await loadChannelConfig();
-    initializeModels(createBrowserModels());
+    const models = createBrowserModels();
+    initializeModels(await (options.withModels?.(models) ?? models));
     const { createBrowserPlugins } = await import("../services/plugins/browser");
-    initializePlugins(createBrowserPlugins());
+    initializePlugins(createBrowserPlugins(options.hosted));
 }

@@ -271,9 +271,11 @@ export function normalizeLocalProxyUrl(value: string) {
     return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
 }
 
+let managedBrowserChannel: ModelChannel | undefined;
+
 export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) => {
     try {
-        const saved = await channels.save(value);
+        const saved = await channels.save(value.filter((channel) => channel.id !== managedBrowserChannel?.id));
         if (useConfigStore.getState().config.channels === value) {
             useConfigStore.setState((state) => ({ config: withChannels(state.config, saved) }));
         }
@@ -321,11 +323,17 @@ async function importChannelFromUrl() {
 
 export function updateChannels(value: ModelChannel[]) {
     value = value.map(createModelChannel);
-    useConfigStore.setState((state) => ({ config: withChannels(state.config, value) }));
-    return channelWrites.save(value);
+    const config = withChannels(useConfigStore.getState().config, value);
+    useConfigStore.setState({ config });
+    return channelWrites.save(config.channels);
 }
 
 function withChannels(config: AiConfig, channels: ModelChannel[]): AiConfig {
+    if (managedBrowserChannel) {
+        const managed = managedBrowserChannel;
+        const groupIds = new Set(managed.groups.map((group) => group.id));
+        channels = [managed, ...channels.filter((entry) => entry.id !== managed.id && !entry.groups.some((group) => groupIds.has(group.id)))];
+    }
     const next: AiConfig = {
         ...config,
         channels,
@@ -339,6 +347,16 @@ function withChannels(config: AiConfig, channels: ModelChannel[]): AiConfig {
         textModel: pickDefaultModel(next, "text", config.textModel),
         audioModel: pickDefaultModel(next, "audio", config.audioModel),
     };
+}
+
+/** The account gateway is supplied by the Web host and is never saved as a custom channel. */
+export function setManagedBrowserChannel(channel: ModelChannel) {
+    managedBrowserChannel = channel;
+    useConfigStore.setState((state) => ({ config: withChannels(state.config, state.config.channels) }));
+}
+
+export function isManagedBrowserChannel(id: string | undefined) {
+    return Boolean(id && managedBrowserChannel?.id === id);
 }
 
 function pickDefaultModel(config: AiConfig, capability: ModelCapability, current: string) {

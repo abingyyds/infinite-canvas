@@ -1,6 +1,8 @@
 export type StorageMode = "browser" | "server";
 
 export type RuntimeConfig = {
+    /** Web uses the hosted Go API on the same origin. */
+    CANVAS_HOSTED?: string;
     /**
      * Google Analytics 4 的衡量 ID。
      */

@@ -40,6 +40,7 @@ export type ScriptArgs = {
 };
 
 export type ScriptHost = {
+    validateScript?: (source: string) => void;
     mapUrl: (url: string) => string;
     toBlob: (source: string | Blob) => Promise<Blob>;
     toDataUrl: (source: string | Blob) => Promise<string>;
@@ -226,6 +227,7 @@ function createPoll(signal?: AbortSignal) {
 }
 
 export async function runScript<T = unknown>(args: ScriptArgs, host: ScriptHost): Promise<T> {
+    host.validateScript?.(args.script);
     const { config, signal } = args;
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const main = new Function(`"use strict";\n${args.script}\nreturn typeof main === "function" ? main : undefined;`)();
