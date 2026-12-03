@@ -75,6 +75,7 @@ export const nodeMetadataSchema = z.object({
     freeResize: z.boolean().optional(),
     images: z.array(nodeImageSchema).optional(),
     primaryImageId: z.string().optional(),
+    replacementSlotIds: z.array(z.string()).optional(),
     storageKey: z.string().optional(),
     mimeType: z.string().optional(),
     bytes: z.number().optional(),

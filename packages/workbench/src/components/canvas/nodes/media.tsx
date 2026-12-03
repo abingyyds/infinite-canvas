@@ -7,16 +7,17 @@ import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { getPluginErrorMessage } from "@infinite-canvas/shared/plugins";
 import { MediaPlayer } from "@workbench/components/media-player";
 import { readNodeResource } from "@workbench/lib/canvas/node-registry";
+import { hasNodeMedia } from "@workbench/lib/media-source";
 
 export function MediaContent({ ctx }: CanvasNodeContentProps) {
     const { node, theme } = ctx;
-    if (node.metadata?.status === "loading") return (
+    if (!hasNodeMedia(node) && node.metadata?.status === "loading") return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
             <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: theme.node.activeStroke }} />
             <span className="text-[10px] tracking-[0.2em]">生成中</span>
         </div>
     );
-    if (node.metadata?.status === "error") return (
+    if (!hasNodeMedia(node) && node.metadata?.status === "error") return (
         <div className="flex max-w-[260px] flex-col items-center gap-3 px-5 text-center">
             <div className="text-xs leading-5 text-red-300">{node.metadata.errorDetails || "生成失败"}</div>
             <button
@@ -32,7 +33,7 @@ export function MediaContent({ ctx }: CanvasNodeContentProps) {
                 onMouseDown={(event) => event.stopPropagation()}
             >
                 <RefreshCw className="size-3.5" />
-                {node.metadata.tasks?.length ? "查询原任务" : "重试"}
+                {(node.metadata.webVideoTask || node.metadata.tasks?.length) ? "查询原任务" : "重试"}
             </button>
         </div>
     );

@@ -173,7 +173,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const setViewport = useCallback((value: SetStateAction<ViewportTransform>) => {
         void executeCommand(canvasViewport, typeof value === "function" ? value(session.getSnapshot().viewport) : value, commandOptions).catch((error) => { if (!session.signal.aborted) void toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
     }, [commandOptions, session]);
-    const [size, setSize] = useState({ width: 1200, height: 720 });
+    const [size, setSize] = useState({ width: 1200, height: 720, bottomInset: 0 });
     const selectedNodeIds = useMemo(() => new Set(snapshot.selection.nodeIds), [snapshot.selection.nodeIds]);
     const selectedConnectionId = snapshot.selection.connectionId;
     const setSelectedNodeIds = useCallback((value: SetStateAction<Set<string>>) => {
@@ -335,16 +335,19 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         const el = containerRef.current;
         if (!el) return;
 
+        const dock = el.parentElement?.querySelector("[data-canvas-bottom-toolbar]");
         const updateSize = () => {
             const rect = el.getBoundingClientRect();
-            setSize({ width: rect.width, height: rect.height });
+            const bottomInset = dock ? Math.max(0, rect.bottom - dock.getBoundingClientRect().top) : 0;
+            setSize({ width: rect.width, height: rect.height, bottomInset });
         };
 
         updateSize();
         const resizeObserver = new ResizeObserver(updateSize);
         resizeObserver.observe(el);
+        if (dock) resizeObserver.observe(dock);
         return () => resizeObserver.disconnect();
-    }, []);
+    }, [view]);
 
     const screenToCanvas = useCallback((clientX: number, clientY: number) => {
         const rect = containerRef.current?.getBoundingClientRect();
@@ -1151,6 +1154,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                             isConnecting={Boolean(connectingParams)}
                             referenceSelectionState={!referenceConnectedNodeIds ? undefined : node.id === referencePickerNodeId ? "target" : referenceConnectedNodeIds.has(node.id) || !isCanvasReferenceNode(node, nodes) ? "disabled" : "available"}
                             showPanel={!fullscreenNode && !isNodeResizing && dialogNodeId === node.id && !selectionBox && !getNodeDefinition(node.type)?.hidePanel}
+                            panelViewport={dialogNodeId === node.id ? { ...size, x: viewport.x, y: viewport.y } : undefined}
                             isGroupDropTarget={dropTargetGroupId === node.id}
                             pluginHost={pluginHost}
                             registryVersion={nodeRegistryVersion}

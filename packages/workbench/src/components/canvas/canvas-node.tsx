@@ -2,7 +2,7 @@ import { PluginBoundary } from "@workbench/components/plugins/plugin-contributio
 import { nodes } from "@infinite-canvas/plugin-sdk/builtin";
 import { canvasBinding } from "@workbench/lib/plugins/runtime";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { getPluginErrorMessage } from "@infinite-canvas/shared/plugins";
@@ -28,6 +28,7 @@ type CanvasNodeProps = {
     isConnecting: boolean;
     referenceSelectionState?: "target" | "disabled" | "available";
     showPanel: boolean;
+    panelViewport?: Position & { width: number; height: number; bottomInset: number };
     pluginHost?: CanvasPluginHost;
     registryVersion?: number;
     renderPanel?: (node: CanvasNodeData) => ReactNode;
@@ -62,6 +63,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     isConnecting,
     referenceSelectionState,
     showPanel,
+    panelViewport,
     pluginHost,
     renderPanel,
     isGroupDropTarget = false,
@@ -222,6 +224,42 @@ export const CanvasNode = React.memo(function CanvasNode({
         };
     }, [handleResizeMove, handleResizeUp]);
 
+    const panelRef = useRef<HTMLDivElement>(null);
+    const [panelHeight, setPanelHeight] = useState(0);
+    useLayoutEffect(() => {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const measure = () => setPanelHeight(panel.offsetHeight);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(panel);
+        return () => observer.disconnect();
+    }, [showPanel]);
+
+    let panelStyle: React.CSSProperties = {};
+    if (showPanel && panelViewport) {
+        const margin = 12;
+        const width = Math.min(600, Math.max(0, panelViewport.width - margin * 2));
+        const x = panelViewport.x + (data.position.x + data.width / 2) * scale;
+        const inset = width / 2 + margin;
+        const center = Math.max(inset, Math.min(x, panelViewport.width - inset));
+        const y = panelViewport.y + data.position.y * scale;
+        const bottom = panelViewport.height - panelViewport.bottomInset - margin;
+        const maxHeight = Math.max(0, bottom - margin);
+        const height = Math.min(panelHeight, maxHeight);
+        const below = y + data.height * scale;
+        const above = y - height - margin;
+        const preferredTop = below + height > bottom && above >= margin ? above : below;
+        const top = Math.max(margin, Math.min(preferredTop, bottom - height));
+        panelStyle = {
+            left: `calc(50% + ${(center - x) / scale}px)`,
+            top: (top - y) / scale,
+            width,
+            maxHeight,
+            overflowY: panelHeight >= Math.floor(maxHeight) ? "auto" : undefined,
+        };
+    }
+
     return (
         <div
             data-node-id={data.id}
@@ -357,7 +395,7 @@ export const CanvasNode = React.memo(function CanvasNode({
 
             {/* Counter-scale the panel so its on-screen size stays constant while the canvas zooms. */}
             {showPanel && !isGroup && renderPanel ? (
-                <div className="absolute left-1/2 top-full z-[70] w-[600px] pt-4" style={{ transform: `translateX(-50%) scale(${1 / scale})`, transformOrigin: "top center" }} data-node-panel={data.id}>
+                <div ref={panelRef} className="absolute top-full z-[70] pt-4" style={{ ...panelStyle, transform: `translateX(-50%) scale(${1 / scale})`, transformOrigin: "top center" }} data-node-panel={data.id} data-canvas-no-zoom>
                     {renderPanel(data)}
                 </div>
             ) : null}

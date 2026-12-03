@@ -80,10 +80,14 @@ export function resetWebVideoSubmission(node: CanvasNodeData): CanvasNodeData {
     const metadata = { ...node.metadata };
     delete metadata.webVideoSubmissionId;
     if (node.type === CanvasNodeType.Video && !metadata.webVideoTask) {
-        metadata.status = "error";
+        metadata.status = hasNodeMedia(node) ? "success" : "error";
         metadata.errorDetails = "未取得视频任务编号，请先核对已提交的生成，再决定是否重新生成。";
     }
     return { ...node, metadata };
+}
+
+export function hasCanvasGenerationResult(node: CanvasNodeData) {
+    return hasNodeMedia(node) && !node.metadata?.texts?.some((text) => text.id === node.metadata?.primaryTextId && text.status === "loading");
 }
 
 export function resetInterruptedGeneration(nodes: CanvasNodeData[], projectId: string, localMode: boolean) {
@@ -108,7 +112,7 @@ export function resetInterruptedGeneration(nodes: CanvasNodeData[], projectId: s
     }
     return current.map<CanvasNodeData>((node) => {
         if (node.metadata?.status !== "loading" || activeNodes.has(node.id)) return node;
-        const hasResult = (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) && hasNodeMedia(node);
+        const hasResult = hasCanvasGenerationResult(node);
         return {
             ...node, metadata: {
                 ...node.metadata,

@@ -47,15 +47,21 @@ async function resultMetadata(session: CanvasSession, task: ModelTask, signal: A
 function updateRecovered(node: CanvasNodeData, binding: Binding, patch: CanvasNodeMetadata, keep: boolean) {
     const meta = node.metadata!;
     const tasks = keep ? meta.tasks : meta.tasks?.filter((item) => !sameBinding(item, binding));
-    const images = meta.images?.map((item) => item.id === binding.slotId ? { ...item, ...patch, content: patch.content ?? item.content } : item);
-    const texts = meta.texts?.map((item) => item.id === binding.slotId ? { ...item, ...patch, content: patch.content ?? item.content } : item);
+    let images = meta.images?.map((item) => item.id === binding.slotId ? { ...item, ...patch, content: patch.content ?? item.content } : item);
+    let texts = meta.texts?.map((item) => item.id === binding.slotId ? { ...item, ...patch, content: patch.content ?? item.content } : item);
+    const replacementIds = meta.replacementSlotIds;
+    const replace = patch.status === "success" && Boolean(binding.slotId && replacementIds?.includes(binding.slotId));
+    if (replace) {
+        images = images?.filter((item) => replacementIds?.includes(item.id));
+        texts = texts?.filter((item) => replacementIds?.includes(item.id));
+    }
     const slots = images ?? texts ?? [];
     const primaryId = images ? meta.primaryImageId : meta.primaryTextId;
     const selected = slots.find((item) => item.id === primaryId);
-    const primary = selected && selected.status !== "error" ? selected : slots.find((item) => item.status === "success");
-    const success = patch.status === "success" || slots.some((item) => item.status === "success");
+    const primary = replace ? slots.find((item) => item.id === binding.slotId) : selected && selected.status !== "error" ? selected : slots.find((item) => item.status === "success");
+    const success = patch.status === "success" || (node.type !== CanvasNodeType.Text && Boolean(meta.storageKey || meta.content)) || slots.some((item) => item.status === "success");
     const status = tasks?.length && !keep ? "loading" : success ? "success" : "error";
-    const metadata: CanvasNodeMetadata = { ...meta, ...(!binding.slotId ? patch : {}), images, texts, tasks, status, errorDetails: status === "error" ? patch.errorDetails : undefined };
+    const metadata: CanvasNodeMetadata = { ...meta, ...(!binding.slotId ? patch : {}), images, texts, tasks, status, ...(replace ? { replacementSlotIds: undefined } : {}), errorDetails: status === "error" ? patch.errorDetails : undefined };
     if (binding.slotId && primary) {
         metadata.content = primary.content;
         const image = images?.find((item) => item.id === primary.id);
