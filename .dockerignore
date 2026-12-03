@@ -13,5 +13,5 @@ apps/web/.next
 apps/web/node_modules
 apps/web/out
 *.log
-.env*
-!.env.example
+**/.env*
+!**/.env.example

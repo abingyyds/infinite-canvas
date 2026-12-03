@@ -1,19 +1,49 @@
-# 构建 Vite 前端产物。
-FROM node:24-bookworm-slim AS web-build
+# Railway 默认镜像按现网版本构建。1.0 Web 使用 Dockerfile.v1。
+FROM oven/bun:1.3.13 AS web-build
 
-RUN npm install --global pnpm@12.6.0
+WORKDIR /app/web
+COPY legacy/web/package.json legacy/web/bun.lock ./
+RUN bun install
+COPY legacy/VERSION /app/VERSION
+COPY legacy/CHANGELOG.md /app/CHANGELOG.md
+COPY legacy/web ./
+RUN bun run build
+
+# 官方插件和应用从同一份源码构建，托管版按本地清单加载。
+FROM node:22-alpine AS plugin-build
+
+WORKDIR /app/plugins/canvas
+COPY legacy/plugins/canvas ./
+RUN npm --prefix registry ci --no-audit --no-fund && npm --prefix registry run build
+
+# 构建 Go 后端入口。
+FROM golang:1.25-alpine AS api-build
 
 WORKDIR /app
-COPY . .
-RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts --store-dir=/pnpm/store
-RUN pnpm --filter @infinite-canvas/web build
+COPY legacy/go.mod legacy/go.sum ./
+COPY legacy/config ./config
+COPY legacy/handler ./handler
+COPY legacy/middleware ./middleware
+COPY legacy/model ./model
+COPY legacy/repository ./repository
+COPY legacy/router ./router
+COPY legacy/service ./service
+COPY legacy/main.go ./
+RUN go build -o /server .
 
-# 运行镜像：只启动静态前端，AI 请求由浏览器前台直连用户自己的接口。
+# 运行镜像：nginx 对外提供静态前端，并把 /api/* 转发给容器内的 Go 后端。
 FROM nginx:1.27-alpine
 
-COPY --from=web-build /app/apps/web/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY apps/web/docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
-RUN chmod +x /docker-entrypoint.d/40-runtime-config.sh
+ENV PORT=3000
+ENV API_PORT=18080
+
+COPY --from=web-build /app/web/dist /usr/share/nginx/html
+COPY --from=plugin-build /app/plugins/canvas/registry/dist/ /usr/share/nginx/html/official-plugins/
+COPY --from=api-build /server /app/server
+# 官方镜像的 20-envsubst-on-templates.sh 会把 ${PORT}/${API_PORT} 渲染进 default.conf。
+COPY legacy/nginx.conf /etc/nginx/templates/default.conf.template
+COPY legacy/web/docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
+COPY legacy/docker-entrypoint-api.sh /docker-entrypoint.d/50-start-api.sh
+RUN chmod +x /docker-entrypoint.d/40-runtime-config.sh /docker-entrypoint.d/50-start-api.sh
 
 EXPOSE 3000
