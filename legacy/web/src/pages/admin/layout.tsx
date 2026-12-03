@@ -1,9 +1,10 @@
 import { FileTextOutlined, HomeOutlined, LogoutOutlined, PictureOutlined, SettingOutlined, TransactionOutlined, UserOutlined } from "@ant-design/icons";
 import { Button, Flex, Layout, Menu, Typography, theme } from "antd";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { UserStatusActions } from "@/components/layout/user-status-actions";
+import { HOSTED_V1_ADMIN } from "@/constant/runtime-config";
 import { adminLayoutStyle } from "@/lib/app-theme";
 import { stopUserDataSync } from "@/services/user-data-sync";
 import { useUserStore } from "@/stores/use-user-store";
@@ -24,6 +25,10 @@ export default function AdminLayout() {
     const user = useUserStore((state) => state.user);
     const isReady = useUserStore((state) => state.isReady);
     const clearSession = useUserStore((state) => state.clearSession);
+    const leaveAdmin = useCallback((path: string) => {
+        if (HOSTED_V1_ADMIN) window.location.replace(path);
+        else navigate(path, { replace: true });
+    }, [navigate]);
     const activeKey = pathname.startsWith("/admin/settings")
         ? "/admin/settings"
         : pathname.startsWith("/admin/assets")
@@ -40,17 +45,17 @@ export default function AdminLayout() {
     useEffect(() => {
         if (!isReady) return;
         if (!token) {
-            navigate("/login?redirect=/admin", { replace: true });
+            leaveAdmin("/login?redirect=/admin");
             return;
         }
         if (user?.role !== "admin") {
-            navigate("/", { replace: true });
+            leaveAdmin("/");
         }
-    }, [isReady, navigate, token, user?.role]);
+    }, [isReady, leaveAdmin, token, user?.role]);
     const logout = () => {
         stopUserDataSync();
         clearSession();
-        navigate("/login", { replace: true });
+        leaveAdmin("/login");
     };
 
     if (!isReady || !token || user?.role !== "admin") {

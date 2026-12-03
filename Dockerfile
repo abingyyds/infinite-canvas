@@ -1,5 +1,5 @@
-# Railway 继续使用现网镜像，联调环境可以用 CANVAS_IMAGE=hosted-v1。
-ARG CANVAS_IMAGE=hosted-legacy
+# Railway 默认部署 1.0 托管版。旧镜像仍可用 hosted-legacy 目标构建。
+ARG CANVAS_IMAGE=hosted-v1
 
 FROM oven/bun:1.3.13 AS web-build
 
@@ -47,6 +47,10 @@ RUN pnpm --filter @infinite-canvas/web build
 FROM nginx:1.27-alpine AS hosted-v1
 ENV PORT=3000 API_PORT=18080 CANVAS_HOSTED=true
 COPY --from=v1-web-build /app/apps/web/dist /usr/share/nginx/html
+# 管理后台仍使用现有界面，共用同源 Go API。
+COPY --from=web-build /app/web/dist/index.html /usr/share/nginx/html/admin-legacy.html
+COPY --from=web-build /app/web/dist/assets /usr/share/nginx/html/assets
+COPY --from=web-build /app/web/dist/icons /usr/share/nginx/html/icons
 COPY --from=api-build /server /app/server
 COPY legacy/nginx.conf /etc/nginx/templates/default.conf.template
 COPY apps/web/docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh

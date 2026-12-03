@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { HOSTED_V1_ADMIN } from "@/constant/runtime-config";
 import { syncGatewayChannel } from "@/services/gateway-channel";
 import { startUserDataSync, stopUserDataSync } from "@/services/user-data-sync";
 import { useSettingsStore } from "@/stores/use-settings-store";
@@ -32,7 +33,9 @@ export function SessionInit() {
             stopUserDataSync();
             // 图片链接已经返回，留在当前页显示下载错误，避免跳转卸载节点、丢掉待下载结果。
             if (config.url === "/api/media-content") return;
-            navigate(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+            const login = `/login?redirect=${encodeURIComponent(location.pathname + location.search)}`;
+            if (HOSTED_V1_ADMIN) window.location.replace(login);
+            else navigate(login, { replace: true });
         };
         const interceptor = axios.interceptors.response.use(
             (response) => {
@@ -53,12 +56,12 @@ export function SessionInit() {
     }, [isReady, loadSettings, token]);
 
     useEffect(() => {
-        if (!isReady) return;
+        if (!isReady || HOSTED_V1_ADMIN) return;
         syncGatewayChannel(token, settings);
     }, [isReady, settings, token]);
 
     useEffect(() => {
-        if (!isReady) return;
+        if (!isReady || HOSTED_V1_ADMIN) return;
         if (token && user) {
             void startUserDataSync(token, user.id);
             return;

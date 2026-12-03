@@ -40,6 +40,7 @@ function HostedAccountAction() {
     return (
         <div className="flex min-w-0 items-center gap-1.5">
             {user && <span className="inline-flex shrink-0 items-center gap-1 text-xs" title="站点额度"><Wallet size={14} />{user.credits.toLocaleString("zh-CN")}</span>}
+            {user?.role === "admin" && !expired && <a href="/admin" className="shrink-0 rounded-md px-2 py-1 text-sm hover:bg-accent">管理后台</a>}
             {user && !expired ? <Button size="sm" variant="ghost" onClick={logoutHosted} title={user.displayName || user.username}>退出</Button>
                 : pathname !== "/login" && <Link to={`/login?redirect=${encodeURIComponent(pathname + search)}`} className="shrink-0 rounded-md px-2 py-1 text-sm hover:bg-accent">{expired ? "重新登录" : "登录"}</Link>}
         </div>

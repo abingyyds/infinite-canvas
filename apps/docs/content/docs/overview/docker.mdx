@@ -9,12 +9,12 @@ description: 使用 Docker Compose 部署无限画布
 
 | 源码构建入口 | 用途 |
 | --- | --- |
-| `Dockerfile` | Railway 托管版。使用 `legacy/` 中的前端和 Go API，提供现有登录、额度、生成和用户数据接口。 |
-| `Dockerfile.v1` | 1.0 Web。用于发布镜像、Render 和本地 Compose，也可在单独的 Railway 服务上用 `RAILWAY_DOCKERFILE_PATH=Dockerfile.v1` 构建预览。 |
+| `Dockerfile` | 1.0 托管版。提供同源的 Go 登录、额度、生成和用户数据接口，保留 `/admin` 管理后台。 |
+| `Dockerfile.v1` | 1.0 纯 Web。用于发布镜像、Render 和本地 Compose。 |
 
-两版并行验收时使用不同的域名或端口。1.0 预览使用自己的浏览器存储，模型凭据在 1.0 的渠道设置中配置。
+托管版通过现有 Go 接口读取旧账号的画布和素材记录。原先仅保存在浏览器里的文件需要从原浏览器和原站点域名导入。1.0 的编辑结果按账号保存在当前浏览器。
 
-> 从 v0.20.0 及更早版本升级：1.0 不兼容旧版浏览器数据，升级后原有作品不会出现在新工作台。需要继续使用旧数据时，把 `docker-compose.yml` 中的镜像改为 `ghcr.io/basketikun/infinite-canvas:v0.20.0`。
+> 纯 Web 版从 v0.20.0 及更早版本升级时，旧版作品不会自动带入。需要继续打开旧数据时，把 `docker-compose.yml` 中的镜像改为 `ghcr.io/basketikun/infinite-canvas:v0.20.0`。
 
 ## 使用发布镜像
 
@@ -58,7 +58,7 @@ docker compose -f docker-compose.local.yml up -d --build
 
 ## 数据说明
 
-主应用镜像只托管静态页面。画布、素材、生成记录和 API Key 保存在访问者的浏览器；提示词库由浏览器直连拉取，不需要挂载数据目录。
+纯 Web 镜像托管静态页面，画布、素材、生成记录和 API Key 保存在访问者的浏览器。托管版的账号、额度与旧数据继续使用 Go 后端的数据库，部署时沿用原数据库及数据卷。
 
 ## 统计分析（可选）
 

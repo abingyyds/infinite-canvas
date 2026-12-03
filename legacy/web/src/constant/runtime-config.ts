@@ -6,6 +6,7 @@
 // Only GA4 and Baidu are supported. Both accept IDs only, and script URLs are assembled in code without arbitrary scripts or inline JavaScript.
 
 type RuntimeConfig = {
+    CANVAS_HOSTED?: string;
     HOSTED_CANVAS?: boolean;
     BUNDLED_PLUGINS?: boolean;
     ANALYTICS_GA4_ID?: string; // GA4 measurement ID (G-XXXX)
@@ -31,4 +32,5 @@ export const ANALYTICS_GA4_ID = read("ANALYTICS_GA4_ID", import.meta.env.VITE_AN
 export const ANALYTICS_BAIDU_ID = read("ANALYTICS_BAIDU_ID", import.meta.env.VITE_ANALYTICS_BAIDU_ID);
 
 export const HOSTED_CANVAS = runtime.HOSTED_CANVAS === true;
+export const HOSTED_V1_ADMIN = runtime.CANVAS_HOSTED === "true";
 export const BUNDLED_PLUGINS = runtime.BUNDLED_PLUGINS === true;

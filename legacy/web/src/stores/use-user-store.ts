@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { HOSTED_V1_ADMIN } from "@/constant/runtime-config";
 import { AUTH_TOKEN_KEY, fetchCurrentUser, login, register, type AuthPayload, type AuthUser } from "@/services/api/auth";
 
 export type LocalUser = AuthUser;
@@ -41,7 +42,7 @@ export const useUserStore = create<UserStore>()(
                     }
                     set({ user, isReady: true, isLoading: false });
                 } catch {
-                    set({ token: "", user: null, isReady: true, isLoading: false });
+                    set({ token: HOSTED_V1_ADMIN ? get().token : "", user: null, isReady: true, isLoading: false });
                 }
             },
             login: async (payload) => {
