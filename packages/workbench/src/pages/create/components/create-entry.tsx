@@ -27,6 +27,7 @@ export type CreateEntryActions = {
     onDownloadAudio: (audio: StoredOutputAudio) => Promise<void>;
     onReuse: (log: CreateLog) => void;
     onRegenerate: (log: CreateLog) => void;
+    onWaitImage: (log: ImageLog) => void;
     onWaitVideo: (log: VideoLog) => void;
 };
 
@@ -65,6 +66,7 @@ export function CreateEntryResults({ log, actions }: { log: CreateLog; actions: 
 
 function ImageResults({ log, actions }: { log: ImageLog; actions: CreateEntryActions }) {
     const count = log.slots.length;
+    const waiting = log.status === "pending" && log.tasks?.some((task) => task.error);
     return (
         <>
             <div className="@container">
@@ -79,12 +81,15 @@ function ImageResults({ log, actions }: { log: ImageLog; actions: CreateEntryAct
                         const image = log.images.find((item) => item.id === slot.id);
                         if (image) return <ImageResult key={slot.id} log={log} image={image} index={index} actions={actions} />;
                         if (slot.error) return <ResultMessage key={slot.id} tone="error" text={slot.error} />;
+                        const detail = log.tasks?.find((task) => task.taskId === slot.id)?.error;
+                        if (detail) return <ResultMessage key={slot.id} tone="error" text={detail} />;
                         if (log.status === "interrupted") return <ResultMessage key={slot.id} tone="error" text="页面已重新打开，无法确认这张图片的结果。" />;
                         return <PendingResult key={slot.id} kind="image" />;
                     })}
                 </div>
             </div>
-            {log.slots.some((slot) => slot.error) || log.status === "failed" || log.status === "interrupted" ? <div className="mt-2"><Button variant="ghost" size="xs" onClick={() => actions.onRegenerate(log)}>重新生成</Button></div> : null}
+            {waiting ? <div className="mt-2"><Button variant="outline" size="xs" onClick={() => actions.onWaitImage(log)}>查询原任务／重试下载</Button></div>
+                : log.status !== "pending" && (log.slots.some((slot) => slot.error) || log.status === "failed" || log.status === "interrupted") ? <div className="mt-2"><Button variant="ghost" size="xs" onClick={() => actions.onRegenerate(log)}>重新生成</Button></div> : null}
         </>
     );
 }

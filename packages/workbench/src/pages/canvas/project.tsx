@@ -106,7 +106,7 @@ export default function CanvasPage() {
         if (!hydrated || deletionStatus) return;
         const project = useCanvasStore.getState().openProject(projectId);
         if (!project) { navigate("/canvas", { replace: true }); return; }
-        const nodes = resetInterruptedGeneration(project.nodes, projectId, Boolean(models.tasks));
+        const nodes = resetInterruptedGeneration(project.nodes, projectId, Boolean(models.tasks), Boolean(models.tasks || models.imageTasks));
         const restored = { ...project, nodes };
         if (nodes.some((node, i) => node !== project.nodes[i])) useCanvasStore.getState().updateProject(projectId, { nodes });
         const session = new CanvasSession({ project: restored, store: useCanvasStore.getState() });

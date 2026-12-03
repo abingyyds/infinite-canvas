@@ -37,6 +37,7 @@ function applyImageOutcome(log: ImageLog, slotId: string, outcome: ImageOutcome,
     const successCount = images.length, failCount = slots.filter((slot) => slot.error).length;
     return {
         ...log, slots, images, successCount, failCount, durationMs: Math.max(log.durationMs, durationMs),
+        tasks: log.tasks?.map((task) => task.taskId === slotId ? { taskId: slotId } : task),
         status: successCount + failCount < slots.length ? "pending" : successCount ? "success" : "failed",
     };
 }
@@ -98,6 +99,11 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
 
     async function runImageLog(log: ImageLog, submit: ((slotId: string, signal: AbortSignal | undefined) => Promise<string>) | undefined, onStarted?: () => void) {
         const signal = pageSignal.current.signal;
+        const imageTasks = models.tasks ?? models.imageTasks;
+        const hosted = Boolean(log.tasks && models.imageTasks);
+        const updatePendingImage = (slotId: string, detail: string) => records.update(log.id, (current) => current.kind === "image" ? {
+            ...current, tasks: current.tasks?.map((task) => task.taskId === slotId ? { ...task, error: detail } : task),
+        } : current);
         startSession(log.sessionId || "");
         records.upsert(log);
         submittingRecords.add(log.id);
@@ -118,16 +124,22 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
                 if (slot.error || log.images.some((image) => image.id === slot.id)) return;
                 const started = performance.now();
                 let outcome: ImageOutcome;
+                let received = false;
                 try {
                     const observation = log.tasks ? signal : undefined;
                     observation?.throwIfAborted();
                     const url = submit
                         ? await submit(slot.id, observation)
-                        : modelAssetUrl(((await models.tasks!.wait(slot.id, { signal, target: { page: "image", recordId: log.id } })).result as ModelAsset[])[0]);
+                        : modelAssetUrl(((await imageTasks!.wait(slot.id, { signal, resume: hosted, target: { page: "image", recordId: log.id } })).result as ModelAsset[])[0]);
+                    received = true;
                     outcome = { image: await prepareImageResult(slot.id, url, started, observation) };
                 } catch (error) {
                     if (log.tasks && signal.aborted) return;
                     const text = error instanceof ModelExecutionError ? error.message : "图片生成未完成，请检查生成设置后重试。";
+                    if (hosted && (received || error instanceof ModelExecutionError && error.code === "MODEL_UNAVAILABLE")) {
+                        updatePendingImage(slot.id, received ? "图片已生成，暂时无法保存。请重试取回原结果。" : text);
+                        return;
+                    }
                     if (log.tasks && error instanceof ModelExecutionError && error.code === "MODEL_UNAVAILABLE") {
                         records.update(log.id, (current) => current.kind === "image" ? applyImageOutcome(current, slot.id, { error: text }, current.durationMs) : current);
                         return;
@@ -148,7 +160,8 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
                     }).catch((error) => console.error("[assets] register generated image", error));
                 } catch (error) {
                     console.error("[create] save image result", error);
-                    records.update(log.id, (current) => current.kind === "image" ? applyImageOutcome(current, slot.id, { error: "生成结果尚未保存，请重新生成。" }, durationMs) : current);
+                    if (hosted && received) updatePendingImage(slot.id, "图片已生成，暂时无法保存。请重试取回原结果。");
+                    else records.update(log.id, (current) => current.kind === "image" ? applyImageOutcome(current, slot.id, { error: "生成结果尚未保存，请重新生成。" }, durationMs) : current);
                 }
             }));
             if (signal.aborted) return;
@@ -173,7 +186,7 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
         const count = Math.max(1, Math.min(10, Number(activeConfig.count) || 1));
         const log = buildImageLog(options.prompt, model, activeConfig, options.references, options.sessionId, count);
         options.onLog?.(log);
-        if (models.tasks) log.tasks = log.slots.map((slot) => ({ taskId: slot.id }));
+        if (models.tasks || models.imageTasks?.supports(model)) log.tasks = log.slots.map((slot) => ({ taskId: slot.id }));
         await runImageLog(log, async (slotId, signal) => {
             const requestOptions = log.tasks ? { taskId: slotId, signal, target: { page: "image" as const, recordId: log.id } } : undefined;
             const requestConfig = { ...activeConfig, model, count: "1" };
@@ -354,7 +367,7 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
     function resume(log: CreateLog) {
         if (log.status !== "pending" || submittingRecords.has(log.id) || unconfirmed.current.has(log.id)) return;
         if (log.kind === "image") {
-            if (!log.tasks?.length || !models.tasks) return;
+            if (!log.tasks?.length || !(models.tasks || models.imageTasks)) return;
             void runImageLog(log, undefined);
             return;
         }
@@ -369,6 +382,7 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
         generateVideo,
         generateAudio,
         resume,
+        waitImageResult(log: ImageLog) { resume(log); },
         waitVideoResult(log: VideoLog) { void pollVideoLog(log); },
     };
 }

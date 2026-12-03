@@ -6,7 +6,8 @@ import { setBrowserReferenceUpload } from "@infinite-canvas/workbench/services/o
 import type { ModelAdapter } from "@infinite-canvas/workbench/services/api/models/types";
 import { setManagedBrowserChannel } from "@infinite-canvas/workbench/stores/use-config-store";
 import { getHostedAccount, goRequest, hostedGroupId, jsonRequest, loadHostedSettings, refreshHostedAccount } from "./api";
-import { downloadHostedImage, hostedModelJson, hostedReference, modelBlob, queryHostedVideo, readHostedImages, requireHostedLogin, uploadHostedReference } from "./media";
+import { downloadHostedImage, hostedModelJson, hostedReference, modelBlob, queryHostedVideo, requireHostedLogin, uploadHostedReference } from "./media";
+import { hostedImageTasks, imageSubmissionPayload, runHostedImageTask, submitHostedImageRequest } from "./image-tasks";
 import { readVideoTaskId, type VideoResponse } from "./video-response";
 
 let allowCustom = true;
@@ -108,33 +109,45 @@ async function submitVideo({ call, prompt, images, videos = [], audios = [], opt
     return { id };
 }
 
-async function generateChatImages(request: Parameters<ModelAdapter["generateImages"]>[0], signal?: AbortSignal) {
+async function chatImageContent(request: Parameters<ModelAdapter["generateImages"]>[0], signal?: AbortSignal) {
     const references = await Promise.all(request.images.map(async (image) => {
         if (image.url && !image.storageKey && /^https?:\/\//i.test(image.url)) return image.url;
         return blobToDataUrl(await readImageBlob(image.storageKey, image.url, { signal }));
     }));
-    const content = references.length ? [
+    return references.length ? [
         { type: "text", text: request.prompt },
         ...references.map((url) => ({ type: "image_url", image_url: { url } })),
     ] : request.prompt;
+}
+
+async function generateChatImages(request: Parameters<ModelAdapter["generateImages"]>[0], content: Awaited<ReturnType<typeof chatImageContent>>) {
     const results = await Promise.all(Array.from({ length: request.options.count }, async () => {
-        const response = await hostedModelJson<{ choices?: { message?: { content?: string; images?: (string | { url?: string; image_url?: { url?: string } })[] } }[] }>(
-            "/api/v1/chat/completions", jsonRequest({ model: request.call.model, messages: [{ role: "user", content }], stream: false }, signal),
+        const response = await goRequest(
+            "/api/v1/chat/completions", jsonRequest({ model: request.call.model, messages: [{ role: "user", content }], stream: false }),
         );
-        const message = response.choices?.[0]?.message;
+        const payload = imageSubmissionPayload<{ choices?: { message?: { content?: string; images?: (string | { url?: string; image_url?: { url?: string } })[] } }[] }>(
+            response, await response.json().catch(() => null),
+        );
+        if ("rejected" in payload) return payload;
+        const message = payload.choices?.[0]?.message;
         const urls = [
             ...(message?.images ?? []).map((image) => typeof image === "string" ? image : image?.image_url?.url || image?.url),
             ...Array.from((message?.content || "").matchAll(/!\[[^\]]*\]\(\s*([^)\s]+)/g), (match) => match[1]),
         ].filter((url): url is string => Boolean(url && /^(https?:\/\/|data:image\/)/i.test(url)));
-        if (!urls.length) throw new ModelExecutionError("MODEL_RESULT_MISSING", message?.content?.trim().slice(0, 300));
+        if (!urls.length) throw new ModelExecutionError("MODEL_RESULT_MISSING", message?.content?.trim().slice(0, 300) || undefined);
         return [...new Set(urls)];
     }));
-    return results.flat();
+    const sources = results.flatMap((result) => Array.isArray(result) ? result : []);
+    if (sources.length) return { sources };
+    const rejected = results.find((result) => !Array.isArray(result));
+    if (rejected && "rejected" in rejected) return rejected;
+    throw new ModelExecutionError("MODEL_RESULT_MISSING");
 }
 
 export function withHostedModels(base: ModelAdapter): ModelAdapter {
     return {
         ...base,
+        imageTasks: hostedImageTasks,
         async generateImages(request, options) {
             if (request.call.groupId !== hostedGroupId) { customChannelAllowed(); return base.generateImages(request, options); }
             requireHostedLogin();
@@ -146,16 +159,22 @@ export function withHostedModels(base: ModelAdapter): ModelAdapter {
                 ...(background && background !== "auto" && { background }),
             };
             const signal = options?.signal;
+            const model = request.call.model;
             try {
-                if (/nano-banana|gemini.*image/i.test(request.call.model)) return await generateChatImages(request, signal);
-                if (!request.images.length) return readHostedImages(await hostedModelJson("/api/v1/images/generations", jsonRequest(fields, signal)));
+                if (/nano-banana|gemini.*image/i.test(model)) {
+                    const content = await chatImageContent(request, signal);
+                    return await runHostedImageTask(model, options, () => generateChatImages(request, content));
+                }
+                if (!request.images.length) {
+                    return await runHostedImageTask(model, options, () => submitHostedImageRequest(model, "/api/v1/images/generations", jsonRequest(fields)));
+                }
                 const form = new FormData();
                 for (const [key, value] of Object.entries(fields)) form.set(key, String(value));
                 for (const image of request.images) {
                     const blob = image.url && !image.storageKey ? await downloadHostedImage(image.url, signal) : await readImageBlob(image.storageKey, image.url, { signal });
                     form.append(request.images.length === 1 ? "image" : "image[]", blob, "reference");
                 }
-                return readHostedImages(await hostedModelJson("/api/v1/images/edits", { method: "POST", body: form, signal }));
+                return await runHostedImageTask(model, options, () => submitHostedImageRequest(model, "/api/v1/images/edits", { method: "POST", body: form }));
             } finally { void refreshHostedAccount(); }
         },
         async generateText(request, options) {

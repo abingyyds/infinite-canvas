@@ -90,12 +90,12 @@ export function hasCanvasGenerationResult(node: CanvasNodeData) {
     return hasNodeMedia(node) && !node.metadata?.texts?.some((text) => text.id === node.metadata?.primaryTextId && text.status === "loading");
 }
 
-export function resetInterruptedGeneration(nodes: CanvasNodeData[], projectId: string, localMode: boolean) {
+export function resetInterruptedGeneration(nodes: CanvasNodeData[], projectId: string, localMode: boolean, canRestoreTasks = localMode) {
     const current = nodes.map((original) => {
         const node = resetWebVideoSubmission(original);
         const tasks = node.metadata?.tasks;
         if (!tasks?.length) return node;
-        const owned = tasks.filter((task) => localMode && isCanvasTaskBinding(projectId, node, task));
+        const owned = tasks.filter((task) => canRestoreTasks && isCanvasTaskBinding(projectId, node, task));
         return owned.length === tasks.length ? node : { ...node, metadata: { ...node.metadata, tasks: owned } };
     });
     const activeNodes = new Set<string>();

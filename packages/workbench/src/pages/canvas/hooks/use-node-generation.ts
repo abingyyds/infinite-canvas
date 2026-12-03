@@ -101,14 +101,14 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
     const task = useCanvasTasks(session, cancelTask);
     const applyResult = useCallback((nodeId: string, kind: "image" | "video" | "text" | "audio", signal: AbortSignal, update: (nodes: CanvasNodeData[]) => CanvasNodeData[], taskId?: string) => {
         signal.throwIfAborted();
-        if (models.tasks && taskId && !task.canApply(taskId, nodeId, signal)) throw new ModelExecutionError("MODEL_TASK_CANCELLED");
+        if (taskId && !task.canApply(taskId, nodeId, signal)) throw new ModelExecutionError("MODEL_TASK_CANCELLED");
         const document = session.getSnapshot();
         const target = document.nodes.find((node) => node.id === nodeId);
         if (!target) return false;
         const nodes = update(document.nodes);
         if (nodes.find((node) => node.id === nodeId) === target) return false;
         session.updateDocument(() => ({ nodes, connections: document.connections }), { source: { kind: "system", id: "generation" }, history: false });
-        if (models.tasks && taskId) task.applied(taskId, signal);
+        if (taskId) task.applied(taskId, signal);
         emitPluginEvent("result.applied", { projectId: session.projectId, kind, nodeIds: [nodeId], ...(taskId ? { taskId } : {}) });
         const applied = nodes.find((node) => node.id === nodeId);
         if (applied) registerCanvasNodeAsset(applied, "生成");
@@ -315,7 +315,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
 
 
     useEffect(() => {
-        if (models.tasks) {
+        if (models.tasks || models.imageTasks) {
             for (const node of nodesRef.current) {
                 const bindings = node.metadata?.tasks?.filter((binding) => isCanvasTaskBinding(projectId, node, binding));
                 if (!bindings?.length) continue;
@@ -324,8 +324,8 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                     if (!controller.signal.aborted) toast.error(generationErrorMessage(error), workbenchMessageOptions.error);
                 }).finally(() => finishGenerationRequest(node.id, controller));
             }
-            return;
         }
+        if (models.tasks) return;
         const recover = () => {
             for (const node of session.getSnapshot().nodes) {
                 if (!hasResumableVideoTask(projectId, node, false)) continue;
@@ -353,6 +353,9 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
             if (!sourceNode) throw new PluginError("PLUGIN_NOT_FOUND");
             if (sourceNode.metadata?.legacyTaskKeys?.length) throw new ModelExecutionError("MODEL_TASK_PAUSED", "请先在「旧版任务」查询这个节点已提交的任务");
+            if (models.imageTasks && sourceNode.metadata?.tasks?.length) {
+                throw new ModelExecutionError("MODEL_TASK_PAUSED", "本次生图已有任务记录，请在节点上重试取回原结果。");
+            }
             const definition = getNodeDefinition(sourceNode.type);
             if ((definition?.useBuiltinPanel && definition.useBuiltinPanel.mode !== mode) || sourceNode.type === CanvasNodeType.Group) throw new PluginError("PLUGIN_OPERATION_FAILED");
             if (mode === "video" && sourceNode.type === CanvasNodeType.Video && sourceNode.metadata?.webVideoTask) {
@@ -384,7 +387,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 try {
                     await commitCanvas([{ type: "update_node", id: nodeId, metadata: { mediaKind: "image", prompt: scene, status: NODE_STATUS_LOADING, errorDetails: undefined } }]);
                     const refs = context.referenceImages;
-                    const options = task.options(nodeId, nodeId, controller.signal);
+                    const options = task.imageOptions(imageConfig.model, nodeId, nodeId, controller.signal);
                     const image = refs.length
                         ? await requestEdit({ ...imageConfig, count: "1" }, context.prompt, refs, options).then((items) => items[0])
                         : await requestGeneration({ ...imageConfig, count: "1" }, context.prompt, options).then((items) => items[0]);
@@ -470,7 +473,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                     const completed = await Promise.allSettled(
                         imageIds.map(async (imageId) => {
                             const slot = new AbortController();
-                            const options = task.options(rootId, nodeId, controller.signal, imageId, slot);
+                            const options = task.imageOptions(generationConfig.model, rootId, nodeId, controller.signal, imageId, slot);
                             const signal = options.signal!;
                             const check = () => {
                                 if (!session.getSnapshot().nodes.find((item) => item.id === rootId)?.metadata?.images?.some((image) => image.id === imageId)) slot.abort(new PluginError("PLUGIN_INACTIVE"));
@@ -678,7 +681,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
         async (node: CanvasNodeData, commandContext: CommandContext, imageId?: string) => {
             if (node.metadata?.legacyTaskKeys?.length) throw new ModelExecutionError("MODEL_TASK_PAUSED", "请先在「旧版任务」查询这个节点已提交的任务");
             const commitCanvas = (ops: CanvasDocumentOp[]) => commitHostTransaction(commandContext.canvas!, ops);
-            const retryTarget = resolveNodeRetryTarget(projectId, node, imageId, Boolean(models.tasks));
+            const retryTarget = resolveNodeRetryTarget(projectId, node, imageId, Boolean(models.tasks), Boolean(models.tasks || models.imageTasks));
             if (retryTarget.kind === "tasks") {
                 if (generationRequestsRef.current.has(node.id)) throw new PluginError("PLUGIN_INACTIVE");
                 const controller = startGenerationRequest(node.id, retryTarget.bindings[0].sourceId, node.id, new AbortController(), commandContext.signal);
@@ -771,7 +774,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                     return;
                 }
 
-                const options = task.options(node.id, node.id, controller.signal, imageId);
+                const options = task.imageOptions(generationConfig.model, node.id, node.id, controller.signal, imageId);
                 const image = useReferenceImages
                     ? await requestEdit(generationConfig, prompt, retryImages, options).then((items) => items[0])
                     : await requestGeneration(generationConfig, prompt, options).then((items) => items[0]);

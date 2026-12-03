@@ -133,9 +133,9 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
         return true;
     }
 
-    function options(nodeId: string, sourceId: string, owner: AbortSignal, slotId?: string, slot?: AbortController): ModelRequestOptions {
+    function options(nodeId: string, sourceId: string, owner: AbortSignal, slotId?: string, slot?: AbortController, imageModel?: string): ModelRequestOptions {
         const signal = slot ? AbortSignal.any([owner, slot.signal]) : owner;
-        if (!models.tasks) return { signal };
+        if (!models.tasks && (imageModel === undefined || !models.imageTasks?.supports(imageModel))) return { signal };
         const taskId = crypto.randomUUID();
         const binding = { taskId, projectId, nodeId, sourceId, slotId };
         const item: LiveTask = { binding, signal, owner, slot, terminal: false, restoring: false };
@@ -203,7 +203,7 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
                 await item.submission;
                 stopping.throwIfAborted();
                 if (item.restoring || item.submission) {
-                    const snapshot = await models.tasks!.cancel(binding.taskId, targetOf(binding), stopping);
+                    const snapshot = await (models.tasks ?? models.imageTasks)!.cancel(binding.taskId, targetOf(binding), stopping);
                     stopping.throwIfAborted();
                     if (!snapshot) throw new ModelExecutionError("MODEL_UNAVAILABLE");
                     assertModelTaskTarget(snapshot, binding.taskId, targetOf(binding));
@@ -249,7 +249,7 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
             try {
                 let snapshot: ModelTask;
                 try {
-                    snapshot = await models.tasks!.wait(binding.taskId, {
+                    snapshot = await (models.tasks ?? models.imageTasks)!.wait(binding.taskId, {
                         signal, resume, target,
                         onText: (content, task) => {
                             assertOwned(binding, signal);
@@ -269,6 +269,7 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
                 } catch (error) {
                     if (signal.aborted || session.signal.aborted) return false;
                     if (error instanceof ModelExecutionError && error.code === "MODEL_TASK_CONFLICT") throw error;
+                    if (models.imageTasks && error instanceof ModelExecutionError && error.code === "MODEL_TASK_MISSING") item.terminal = true;
                     return publishFailure(item, signal, error, !item.terminal);
                 }
                 return await applyCompleted(item, snapshot, signal);
@@ -277,5 +278,6 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
         for (const result of results) if (result.status === "rejected") throw result.reason;
         return results.some((result) => result.status === "fulfilled" && result.value);
     }
-    return { options, finish, restore, stop, canApply, applied };
+    return { options, imageOptions: (model: string, nodeId: string, sourceId: string, signal: AbortSignal, slotId?: string, slot?: AbortController) =>
+        options(nodeId, sourceId, signal, slotId, slot, model), finish, restore, stop, canApply, applied };
 }

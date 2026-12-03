@@ -436,6 +436,7 @@ export default function CreatePage() {
         onDownloadAudio: downloadAudio,
         onReuse: (log) => void reuse(log),
         onRegenerate: (log) => void regenerate(log),
+        onWaitImage: (log) => generation.waitImageResult(log),
         onWaitVideo: (log) => generation.waitVideoResult(log),
     };
 

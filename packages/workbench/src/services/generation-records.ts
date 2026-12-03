@@ -96,11 +96,11 @@ export async function readWorkbenchStatus(kind: "image" | "video" | "audio", rec
         let successCount = record.successCount ?? Number(status === "succeeded");
         let failCount = record.failCount ?? Number(status === "failed");
         let updatedAt = record.createdAt + record.durationMs;
-        if (record.status !== "success" && models.tasks && taskIds.length) {
-            const local = models.tasks;
+        const taskAdapter = models.tasks ?? (kind === "image" ? models.imageTasks : undefined);
+        if (record.status !== "success" && taskAdapter && taskIds.length) {
             const states = await Promise.all(taskIds.map(async (id): Promise<ModelTask["status"] | "queued"> => {
                 try {
-                    const snapshot = await local.read(id, signal);
+                    const snapshot = await taskAdapter.read(id, signal);
                     updatedAt = Math.max(updatedAt, snapshot.updatedAt);
                     return snapshot.status;
                 } catch (error) {

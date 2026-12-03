@@ -121,7 +121,7 @@ export function createImageEditCommands(generation: ImageEditGeneration) {
             signal.throwIfAborted();
             await executeCommand(nodeOpenPanel, { nodeId: childId }, { scope: context.scope, signal, session });
             if (config) {
-                const options = generation.task.options(childId, node.id, signal);
+                const options = generation.task.imageOptions(config.model, childId, node.id, signal);
                 const image = (await requestEdit(config, prompt, references, options))[0];
                 signal.throwIfAborted();
                 const applied = await generation.applyImageResult({ nodeId: childId, signal, taskId: options.taskId }, image.dataUrl, (nodes, uploaded) => {
