@@ -1,6 +1,6 @@
 import { startBrowser } from "@infinite-canvas/workbench/startup/browser";
 import { CANVAS_HOSTED } from "@/constant/runtime-config";
-import { loadHostedAccount } from "@/hosted/api";
+import { HostedSessionUnavailable, loadHostedAccount } from "@/hosted/api";
 
 async function start() {
     if (CANVAS_HOSTED) {
@@ -24,12 +24,21 @@ async function start() {
     await import("./bootstrap");
 }
 
-void start().catch((error) => {
-    console.error("[web] startup failed", error);
-    const root = document.getElementById("root")!;
-    root.textContent = "暂时无法打开画布。请确认浏览器允许保存网站数据，然后重试。";
-    const button = document.createElement("button");
-    button.textContent = "重试";
-    button.onclick = () => location.reload();
-    root.append(button);
-});
+function boot() {
+    void start().catch((error) => {
+        console.error("[web] startup failed", error);
+        const root = document.getElementById("root")!;
+        const authUnavailable = error instanceof HostedSessionUnavailable;
+        root.textContent = authUnavailable ? error.message : "暂时无法打开画布。请确认浏览器允许保存网站数据，然后重试。";
+        const button = document.createElement("button");
+        button.textContent = "重试";
+        button.onclick = () => {
+            if (!authUnavailable) return location.reload();
+            button.disabled = true;
+            boot();
+        };
+        root.append(button);
+    });
+}
+
+boot();

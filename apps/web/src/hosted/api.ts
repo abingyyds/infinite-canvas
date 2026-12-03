@@ -25,8 +25,14 @@ export type HostedLogin = { username: string; password: string; turnstileToken?:
 type HostedAccount = { user: HostedUser | null; expired: boolean };
 type ResponseEnvelope<T> = { code: number; data: T; msg?: string };
 
+export class HostedSessionUnavailable extends Error {
+    constructor() { super("暂时无法验证登录状态。请检查网络后重试，原账号的画布和素材仍保存在浏览器中。"); }
+}
+
 let account: HostedAccount = { user: null, expired: false };
 let token = "";
+let callbackToken: string | null = null;
+let observingSession = false;
 const listeners = new Set<() => void>();
 
 export const getHostedAccount = () => account;
@@ -84,6 +90,7 @@ export async function loadHostedAccount() {
     const callback = new URL(location.href);
     const returnedToken = callback.pathname === "/login" ? callback.searchParams.get("token") : null;
     if (returnedToken) {
+        callbackToken = returnedToken;
         callback.searchParams.delete("token");
         history.replaceState(history.state, "", callback);
     }
@@ -95,22 +102,28 @@ export async function loadHostedAccount() {
             if (typeof session?.state?.token === "string") remembered = session.state.token;
         } catch { /* An unreadable browser value is not a session. */ }
     }
-    token = returnedToken || remembered;
-    window.addEventListener("storage", (event) => {
-        if (event.storageArea === localStorage && (event.key === tokenKey || event.key === null)) location.reload();
-    });
+    token = callbackToken || remembered;
+    if (!observingSession) {
+        observingSession = true;
+        window.addEventListener("storage", (event) => {
+            if (event.storageArea === localStorage && (event.key === tokenKey || event.key === null)) location.reload();
+        });
+    }
     if (!token) return null;
-    const user = await goData<HostedUser>("/api/auth/me").catch(() => null);
-    if (!user?.id || user.role === "guest") {
-        if (user?.role === "guest") {
-            localStorage.removeItem(tokenKey);
-            setAccount({ user: null, expired: true });
-        }
+    const response = await goRequest("/api/auth/me").catch(() => { throw new HostedSessionUnavailable(); });
+    const body: ResponseEnvelope<HostedUser> | null = await response.json().catch(() => null);
+    if (response.status === 401 || (response.ok && body?.code === 0 && body.data?.role === "guest")) {
+        callbackToken = null;
+        localStorage.removeItem(tokenKey);
+        setAccount({ user: null, expired: true });
         token = "";
         return null;
     }
-    if (returnedToken) {
+    const user = body?.data;
+    if (!response.ok || body?.code !== 0 || !user?.id || !["user", "admin"].includes(user.role)) throw new HostedSessionUnavailable();
+    if (callbackToken) {
         rememberSession(token);
+        callbackToken = null;
         history.replaceState(history.state, "", safeHostedRedirect(callback.searchParams.get("redirect")));
     }
     setAccount({ user, expired: false });
