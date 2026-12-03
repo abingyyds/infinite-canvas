@@ -352,6 +352,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const commitCanvas = (ops: CanvasDocumentOp[], nodeIds?: string[]) => commitHostTransaction(commandContext.canvas!, ops, nodeIds ? { selection: { nodeIds, connectionId: null } } : undefined);
             const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
             if (!sourceNode) throw new PluginError("PLUGIN_NOT_FOUND");
+            if (sourceNode.metadata?.legacyTaskKeys?.length) throw new ModelExecutionError("MODEL_TASK_PAUSED", "请先在「旧版任务」查询这个节点已提交的任务");
             const definition = getNodeDefinition(sourceNode.type);
             if ((definition?.useBuiltinPanel && definition.useBuiltinPanel.mode !== mode) || sourceNode.type === CanvasNodeType.Group) throw new PluginError("PLUGIN_OPERATION_FAILED");
             if (mode === "video" && sourceNode.type === CanvasNodeType.Video && sourceNode.metadata?.webVideoTask) {
@@ -675,6 +676,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
 
     const handleRetryNode = useCallback(
         async (node: CanvasNodeData, commandContext: CommandContext, imageId?: string) => {
+            if (node.metadata?.legacyTaskKeys?.length) throw new ModelExecutionError("MODEL_TASK_PAUSED", "请先在「旧版任务」查询这个节点已提交的任务");
             const commitCanvas = (ops: CanvasDocumentOp[]) => commitHostTransaction(commandContext.canvas!, ops);
             const retryTarget = resolveNodeRetryTarget(projectId, node, imageId, Boolean(models.tasks));
             if (retryTarget.kind === "tasks") {

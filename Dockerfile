@@ -1,4 +1,6 @@
-# Railway 默认镜像按现网版本构建。1.0 Web 使用 Dockerfile.v1。
+# Railway 继续使用现网镜像，联调环境可以用 CANVAS_IMAGE=hosted-v1。
+ARG CANVAS_IMAGE=hosted-legacy
+
 FROM oven/bun:1.3.13 AS web-build
 
 WORKDIR /app/web
@@ -31,8 +33,29 @@ COPY legacy/service ./service
 COPY legacy/main.go ./
 RUN go build -o /server .
 
+FROM node:24-bookworm-slim AS v1-web-build
+
+RUN npm install --global pnpm@12.6.0
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml VERSION CHANGELOG.md ./
+COPY apps ./apps
+COPY packages ./packages
+COPY plugins ./plugins
+RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts --store-dir=/pnpm/store
+RUN pnpm --filter @infinite-canvas/web build
+
+FROM nginx:1.27-alpine AS hosted-v1
+ENV PORT=3000 API_PORT=18080 CANVAS_HOSTED=true
+COPY --from=v1-web-build /app/apps/web/dist /usr/share/nginx/html
+COPY --from=api-build /server /app/server
+COPY legacy/nginx.conf /etc/nginx/templates/default.conf.template
+COPY apps/web/docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
+COPY legacy/docker-entrypoint-api.sh /docker-entrypoint.d/50-start-api.sh
+RUN chmod +x /docker-entrypoint.d/40-runtime-config.sh /docker-entrypoint.d/50-start-api.sh
+EXPOSE 3000
+
 # 运行镜像：nginx 对外提供静态前端，并把 /api/* 转发给容器内的 Go 后端。
-FROM nginx:1.27-alpine
+FROM nginx:1.27-alpine AS hosted-legacy
 
 ENV PORT=3000
 ENV API_PORT=18080
@@ -47,3 +70,5 @@ COPY legacy/docker-entrypoint-api.sh /docker-entrypoint.d/50-start-api.sh
 RUN chmod +x /docker-entrypoint.d/40-runtime-config.sh /docker-entrypoint.d/50-start-api.sh
 
 EXPOSE 3000
+
+FROM ${CANVAS_IMAGE}

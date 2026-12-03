@@ -11,6 +11,8 @@ import CreateHistoryPage from "@infinite-canvas/workbench/pages/create/history";
 import HomePage from "@infinite-canvas/workbench/pages/home";
 import NotFound from "@infinite-canvas/workbench/pages/not-found";
 import PromptsPage from "@infinite-canvas/workbench/pages/prompts";
+import { CANVAS_HOSTED } from "@/constant/runtime-config";
+import { HostedLoginPage } from "./hosted/account-ui";
 
 export const router = createBrowserRouter([
     {
@@ -29,6 +31,10 @@ export const router = createBrowserRouter([
             { path: "/prompts", element: <PromptsPage /> },
             { path: "/canvas", element: <CanvasPage /> },
             { path: "/canvas/:id", element: <CanvasProjectPage /> },
+            ...(CANVAS_HOSTED ? [
+                { path: "/login", element: <HostedLoginPage /> },
+                { path: "/legacy-tasks", lazy: async () => ({ Component: (await import("./hosted/tasks-page")).LegacyTasksPage }) },
+            ] : []),
             { path: "*", element: <NotFound /> },
         ],
     },

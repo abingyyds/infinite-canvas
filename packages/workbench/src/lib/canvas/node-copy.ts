@@ -6,7 +6,7 @@ export function cloneNodeForCopy(node: ReadonlyCanvasNode): CanvasNodeData {
     const original = node as CanvasNodeData;
     const metadata = original.metadata;
     if (!metadata) return original;
-    const hasTask = "tasks" in metadata || "webVideoSubmissionId" in metadata || "webVideoTask" in metadata;
+    const hasTask = "tasks" in metadata || "webVideoSubmissionId" in metadata || "webVideoTask" in metadata || "legacyTaskKeys" in metadata;
     const loadingImages = metadata.images?.some((image) => image.status === "loading");
     const loadingTexts = metadata.texts?.some((text) => text.status === "loading");
     if (!hasTask && metadata.status !== "loading" && !loadingImages && !loadingTexts) return original;
@@ -15,6 +15,11 @@ export function cloneNodeForCopy(node: ReadonlyCanvasNode): CanvasNodeData {
     delete next.tasks;
     delete next.webVideoSubmissionId;
     delete next.webVideoTask;
+    delete next.legacyTaskKeys;
+    if (metadata.legacyTaskKeys?.length) {
+        next.status = next.storageKey || next.content ? "success" : "idle";
+        delete next.errorDetails;
+    }
     if (loadingImages) next.images = metadata.images!.map((image) => {
         if (image.status !== "loading") return image;
         const slot = { ...image };

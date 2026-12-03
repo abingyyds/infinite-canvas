@@ -10,7 +10,11 @@ import { router } from "./router";
 
 import { NavigationContext } from "@infinite-canvas/workbench/constant/navigation-tools";
 import { navigationTools } from "./navigation";
+import { toast } from "sonner";
+import { CANVAS_HOSTED } from "@/constant/runtime-config";
+import { registerHostedAccountAction } from "./hosted/account-ui";
 
+if (CANVAS_HOSTED) registerHostedAccountAction();
 initAnalytics();
 document.body.style.fontFamily = '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif';
 
@@ -23,3 +27,7 @@ createRoot(document.getElementById("root")!).render(
         </NavigationContext.Provider>
     </React.StrictMode>,
 );
+
+export function showStartupMessages(messages: string[]) {
+    for (const message of messages) toast.error(message);
+}

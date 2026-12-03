@@ -1,4 +1,5 @@
-import { FileText, Images, Maximize2, MessageSquare } from "lucide-react";
+import { FileText, History, Images, Maximize2, MessageSquare } from "lucide-react";
+import { CANVAS_HOSTED } from "@/constant/runtime-config";
 
 export const navigationTools = [
     {
@@ -21,4 +22,5 @@ export const navigationTools = [
         label: "素材",
         icon: FileText,
     },
+    ...(CANVAS_HOSTED ? [{ slug: "legacy-tasks", label: "旧版任务", icon: History }] : []),
 ] as const;
