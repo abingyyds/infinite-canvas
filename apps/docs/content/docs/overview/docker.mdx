@@ -5,7 +5,14 @@ description: 使用 Docker Compose 部署无限画布
 
 # Docker 部署
 
-Docker 镜像只包含纯 Web 版：nginx 托管静态页面，数据保存在访问者的浏览器，不支持外部 Agent 连接。需要完整功能请在自己电脑上使用 [CLI 本地版](/docs/overview/quick-start)；CLI 本地版仅供个人在本机使用，请不要部署到服务器。
+1.0 的发布镜像包含纯 Web 版。nginx 托管静态页面，数据保存在访问者的浏览器。外部 Agent 通过自己电脑上的 [CLI 本地版](/docs/overview/quick-start) 连接。
+
+| 源码构建入口 | 用途 |
+| --- | --- |
+| `Dockerfile` | Railway 托管版。使用 `legacy/` 中的前端和 Go API，提供现有登录、额度、生成和用户数据接口。 |
+| `Dockerfile.v1` | 1.0 Web。用于发布镜像、Render 和本地 Compose，也可在单独的 Railway 服务上用 `RAILWAY_DOCKERFILE_PATH=Dockerfile.v1` 构建预览。 |
+
+两版并行验收时使用不同的域名或端口。1.0 预览使用自己的浏览器存储，模型凭据在 1.0 的渠道设置中配置。
 
 > 从 v0.20.0 及更早版本升级：1.0 不兼容旧版浏览器数据，升级后原有作品不会出现在新工作台。需要继续使用旧数据时，把 `docker-compose.yml` 中的镜像改为 `ghcr.io/basketikun/infinite-canvas:v0.20.0`。
 
