@@ -8,7 +8,7 @@ import { builtinPlugin } from "@infinite-canvas/workbench/lib/plugins/registry";
 import { getHostedAccount, goData, loadHostedSettings, logoutHosted, safeHostedRedirect, submitHostedLogin, subscribeHostedAccount } from "./api";
 
 type Turnstile = {
-    render: (element: HTMLElement, options: { sitekey: string; callback: (value: string) => void; "expired-callback": () => void; "error-callback": () => void }) => string;
+    render: (element: HTMLElement, options: { sitekey: string; callback: (value: string) => void; "expired-callback": () => void; "error-callback": (code?: string | number) => void }) => string;
     remove: (widget: string) => void;
     reset: (widget: string) => void;
 };
@@ -85,8 +85,13 @@ export function HostedLoginPage() {
         void loadTurnstile().then((api) => {
             if (!active || !container.current) return;
             widget.current = api.render(container.current, {
-                sitekey: challenge.siteKey, callback: setProof,
-                "expired-callback": () => setProof(""), "error-callback": () => setProof(""),
+                sitekey: challenge.siteKey,
+                callback: (token) => { setProof(token); setError(""); },
+                "expired-callback": () => setProof(""),
+                "error-callback": (code) => {
+                    setProof("");
+                    setError(code ? `人机验证失败（${code}），请刷新重试` : "人机验证失败，请刷新重试");
+                },
             });
         }).catch((failure) => { if (active) setError(failure.message); });
         return () => {
