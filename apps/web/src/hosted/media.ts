@@ -61,6 +61,10 @@ export async function hostedReference(media: ModelMediaInput, kind: "image" | "m
     return uploadHostedReference(blob, signal);
 }
 
+export class HostedImageLinkUnavailable extends ModelExecutionError {
+    constructor() { super("MODEL_RESULT_MISSING", "图片链接暂时无法读取，原链接已保留"); }
+}
+
 export async function downloadHostedImage(url: string, signal?: AbortSignal) {
     try {
         return await readImageBlob(undefined, url, { signal });
@@ -70,8 +74,8 @@ export async function downloadHostedImage(url: string, signal?: AbortSignal) {
         requireHostedLogin();
         const response = await goRequest("/api/media-content", jsonRequest({ url }, signal));
         if (response.ok && /^image\//i.test(response.headers.get("Content-Type") || "")) return response.blob();
-        if (response.status === 401 && !getHostedAccount().expired) {
-            throw new ModelExecutionError("MODEL_RESULT_MISSING", "图片链接暂时无法读取，原链接已保留");
+        if ([401, 403, 404, 410].includes(response.status) && !getHostedAccount().expired) {
+            throw new HostedImageLinkUnavailable();
         }
         await readModelJson(response);
         throw error;

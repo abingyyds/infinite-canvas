@@ -10,7 +10,9 @@ import { getHostedAccount, goData, hostedGroupId } from "./api";
 
 export const legacyTaskPrefix = "hosted:legacy-task:";
 const migrationKey = "hosted:legacy-imported";
+const imageRepairKey = "hosted:legacy-image-repair";
 const ownerKey = "infinite-canvas:last-synced-user";
+const legacyTaskNotice = "这次生成已提交。请在旧版任务中查询结果。";
 const databaseName = "infinite-canvas";
 type OldValue = Record<string, unknown>;
 type LegacyTaskProvider = "openai" | "gemini" | "seedance" | "plugin";
@@ -124,8 +126,12 @@ async function copyMedia(db: IDBDatabase | null, kind: "image" | "media", key: s
     return { key: url ? "" : key, url };
 }
 
+function legacyTaskKey({ projectId, nodeId, slotId, kind, id }: Pick<LegacyTask, "projectId" | "nodeId" | "slotId" | "kind" | "id">) {
+    return legacyTaskPrefix + [projectId || "workbench", nodeId || "", slotId || "", kind, id].map(encodeURIComponent).join(":");
+}
+
 async function saveTask(input: Omit<LegacyTask, "key" | "status" | "fingerprint">) {
-    const key = legacyTaskPrefix + [input.projectId || "workbench", input.nodeId || "", input.slotId || "", input.kind, input.id].map(encodeURIComponent).join(":");
+    const key = legacyTaskKey(input);
     if (!await storage.state.getItem(key)) {
         const selection = decodeGroupModel(input.model);
         const connection = selection && findModelGroup(useConfigStore.getState().config.channels, selection.groupId);
@@ -140,10 +146,57 @@ function oldTaskProvider(value: unknown): LegacyTaskProvider {
     return value === "gemini" || value === "seedance" || value === "plugin" ? value : "openai";
 }
 
-async function restoreCanvasRows(rows: OldValue[], db: IDBDatabase | null) {
+function hasImageTask(image: OldValue, id: string) {
+    return Boolean(id || cleanUrl(object(image.pendingImageDownload).url));
+}
+
+async function hasSavedImage(status: unknown, url: string, key: string) {
+    return status === "success" && Boolean(url || key && await storage.images.getItem<Blob>(key));
+}
+
+async function repairImportedImages(project: CanvasDocument, row: OldValue) {
+    const repaired = new Set<string>();
+    const previous = new Map(array(row.nodes).map((node) => [str(node.id), object(node.metadata)]));
+    const nodes = await Promise.all(project.nodes.map(async (node) => {
+        const old = previous.get(node.id);
+        const meta = node.metadata;
+        if (!old || !meta) return node;
+        const keys = new Set<string>();
+        const check = async (original: OldValue, content: string, storageKey: string, slotId?: string) => {
+            const id = str(slotId ? original.taskId : original.imageTaskId);
+            if (!hasImageTask(original, id) || !await hasSavedImage(original.status, cleanUrl(content), storageKey)) return;
+            keys.add(legacyTaskKey({ id: id || `download-${slotId || node.id}`, kind: "image", projectId: project.id, nodeId: node.id, slotId }));
+        };
+        await check(old, str(meta.content), str(meta.storageKey));
+        for (const before of array(old.images)) {
+            const slot = meta.images?.find((item) => item.id === before.id);
+            if (slot) await check(before, slot.content, str(slot.storageKey), slot.id);
+        }
+        for (const key of keys) repaired.add(key);
+        const remaining = meta.legacyTaskKeys?.filter((key) => !keys.has(key));
+        if (remaining?.length === meta.legacyTaskKeys?.length) return node;
+        return { ...node, metadata: { ...meta, legacyTaskKeys: remaining?.length ? remaining : undefined,
+            errorDetails: !remaining?.length && meta.errorDetails === legacyTaskNotice ? undefined : meta.errorDetails } };
+    }));
+    if (nodes.some((node, index) => node !== project.nodes[index])) {
+        await storage.projects.setItem(project.id, serializeCanvasDocument({ ...project, nodes }));
+    }
+    for (const key of repaired) {
+        const task = await storage.state.getItem<LegacyTask>(key);
+        if (task?.status === "pending") await storage.state.setItem(key, { ...task, status: "completed", message: "原图片已保存在画布" });
+    }
+}
+
+async function restoreCanvasRows(rows: OldValue[], db: IDBDatabase | null, repairOnly = false) {
     for (const row of rows) {
         const id = str(row.id);
-        if (!id || await storage.projects.getItem(id)) continue;
+        if (!id) continue;
+        const existing = await storage.projects.getItem<CanvasDocument>(id);
+        if (existing) {
+            await repairImportedImages(existing, row);
+            continue;
+        }
+        if (repairOnly) continue;
         const title = str(row.title) || "旧版画布";
         const source = { ...row, id, title, schemaVersion: 1 as const };
         const normalizedNodes = await Promise.all(array(row.nodes).map(async (node) => {
@@ -154,8 +207,11 @@ async function restoreCanvasRows(rows: OldValue[], db: IDBDatabase | null) {
             const keys: string[] = [];
             const taskBase = { projectId: id, nodeId, title: `${title} · ${str(node.title) || nodeId}`, model, requestModel };
             const pendingImage = (value: unknown) => cleanUrl(object(value).url);
+            const mediaKind = node.type === "audio" || node.type === "video" ? "media" : "image";
+            const hasMedia = node.type === "image" || node.type === "video" || node.type === "audio" || Boolean(old.storageKey);
+            const media = hasMedia ? await copyMedia(db, mediaKind, str(old.storageKey), cleanUrl(old.content)) : null;
             const currentImageUrl = pendingImage(old.pendingImageDownload);
-            if (currentImageUrl || (str(old.imageTaskId) && !str(old.content) && !str(old.storageKey))) {
+            if (hasImageTask(old, str(old.imageTaskId)) && !await hasSavedImage(old.status, media?.url || cleanUrl(old.content), media?.key || "")) {
                 const taskId = str(old.imageTaskId) || `download-${nodeId}`;
                 keys.push(await saveTask({ ...taskBase, kind: "image", id: taskId, provider: "openai", resultUrl: currentImageUrl || undefined }));
             }
@@ -164,16 +220,13 @@ async function restoreCanvasRows(rows: OldValue[], db: IDBDatabase | null) {
             }
             const images = Array.isArray(old.images) ? await Promise.all(array(old.images).map(async (image) => {
                 const url = pendingImage(image.pendingImageDownload);
-                if (url || (str(image.taskId) && !str(image.content) && !str(image.storageKey))) {
+                const media = await copyMedia(db, "image", str(image.storageKey), cleanUrl(image.content));
+                if (hasImageTask(image, str(image.taskId)) && !await hasSavedImage(image.status, media.url, media.key)) {
                     keys.push(await saveTask({ ...taskBase, kind: "image", id: str(image.taskId) || `download-${str(image.id)}`, provider: "openai", slotId: str(image.id), resultUrl: url || undefined }));
                 }
-                const media = await copyMedia(db, "image", str(image.storageKey), cleanUrl(image.content));
                 return { ...image, content: media.url, storageKey: media.key || undefined,
                     status: image.status === "loading" ? "error" : image.status };
             })) : undefined;
-            const mediaKind = node.type === "audio" || node.type === "video" ? "media" : "image";
-            const hasMedia = node.type === "image" || node.type === "video" || node.type === "audio" || Boolean(old.storageKey);
-            const media = hasMedia ? await copyMedia(db, mediaKind, str(old.storageKey), cleanUrl(old.content)) : null;
             const references = Array.isArray(old.references) ? (await Promise.all(old.references.map(async (ref) => {
                 const value = str(ref);
                 if (!value || value.startsWith("blob:")) return undefined;
@@ -184,7 +237,7 @@ async function restoreCanvasRows(rows: OldValue[], db: IDBDatabase | null) {
             }))).filter((reference) => reference !== undefined) : undefined;
             const metadata = { ...old, ...(model && { model }), ...(images && { images }), references,
                 ...(media && { content: media.url, storageKey: media.key || undefined }),
-                ...(keys.length ? { legacyTaskKeys: keys, status: media?.url || media?.key ? "success" : "error", errorDetails: "这次生成已提交。请在旧版任务中查询结果。" } :
+                ...(keys.length ? { legacyTaskKeys: keys, status: media?.url || media?.key ? "success" : "error", errorDetails: legacyTaskNotice } :
                     old.status === "loading" ? { status: "error", errorDetails: "旧版生成未取得任务号" } : {}),
             };
             for (const key of ["imageTaskId", "pendingImageDownload", "videoTaskId", "videoTaskProvider", "videoTaskModel", "videoTaskPath", "videoTaskReplacing"]) {
@@ -243,8 +296,10 @@ export async function restoreHostedLegacyData() {
     const legacyOwner = localStorage.getItem(ownerKey);
     const canReadLocal = !legacyOwner || legacyOwner === user?.id;
     const restore = async () => {
-        if (await storage.state.getItem(migrationKey)) return;
-        if (canReadLocal) await importChannels();
+        const imported = await storage.state.getItem(migrationKey);
+        const repaired = await storage.state.getItem(imageRepairKey);
+        if (imported && repaired) return;
+        if (!imported && canReadLocal) await importChannels();
         const old = canReadLocal ? await openDatabase(databaseName) : null;
         try {
             const snapshot = async (domain: string) => user ? (await goData<{ data?: OldValue }>(`/api/user-data/${domain}`)).data : undefined;
@@ -255,7 +310,7 @@ export async function restoreHostedLegacyData() {
                 ]);
                 const state = object(parse(local).state);
                 const deleted = new Set(array(state.deletedProjects).map((row) => row.id));
-                await restoreCanvasRows(latestRows(array(remote?.projects), array(state.projects), "updatedAt").filter((row) => !deleted.has(row.id)), old);
+                await restoreCanvasRows(latestRows(array(remote?.projects), array(state.projects), "updatedAt").filter((row) => !deleted.has(row.id)), old, Boolean(imported));
             };
             const restoreAssets = async () => {
                 const [remote, local] = await Promise.all([
@@ -268,10 +323,11 @@ export async function restoreHostedLegacyData() {
                 const [remote, local] = await Promise.all([snapshot("video-workbench"), readStore(old, "video_generation_logs")]);
                 await restoreGenerationTasks(latestRows(array(remote?.logs), array(local), "createdAt"));
             };
-            const results = await Promise.allSettled([restoreCanvas(), restoreAssets(), restoreVideos()]);
+            const results = await Promise.allSettled(imported ? [restoreCanvas()] : [restoreCanvas(), restoreAssets(), restoreVideos()]);
             const failure = results.find((result) => result.status === "rejected");
             if (failure) throw failure.reason;
-            await storage.state.setItem(migrationKey, true);
+            if (!imported) await storage.state.setItem(migrationKey, true);
+            await storage.state.setItem(imageRepairKey, true);
         } finally { old?.close(); }
     };
     if (navigator.locks) await navigator.locks.request(`infinite-canvas-legacy-import:${user?.id || "guest"}`, restore);

@@ -11,7 +11,7 @@ import { decodeGroupModel, findModelGroup, useConfigStore } from "@infinite-canv
 import { useCanvasStore } from "@infinite-canvas/workbench/stores/canvas/use-canvas-store";
 import { hostedGroupId } from "./api";
 import { legacyTaskPrefix, type LegacyTask } from "./legacy-data";
-import { downloadHostedImage, modelBlob, queryHostedImage, queryHostedVideo, readImageTask, upstreamPayload } from "./media";
+import { downloadHostedImage, HostedImageLinkUnavailable, modelBlob, queryHostedImage, queryHostedVideo, readImageTask, upstreamPayload } from "./media";
 import { readVideoErrorMessage, readVideoStatus, readVideoUrl, type VideoResponse } from "./video-response";
 
 type LegacyResult = { state: "pending" } | { state: "failed"; message: string } | { state: "completed"; output: Blob | string };
@@ -194,7 +194,17 @@ export async function recoverLegacyTask(key: string, signal?: AbortSignal) {
                     task = { ...task, resultKey, resultMime: result.output.type };
                     await storage.state.setItem(key, task);
                 }
-                task = await saveResult(task, result.output, signal);
+                try {
+                    task = await saveResult(task, result.output, signal);
+                } catch (error) {
+                    if (!(error instanceof HostedImageLinkUnavailable) || task.kind !== "image" || !task.resultUrl
+                        || task.id === `download-${task.slotId || task.nodeId}`) throw error;
+                    const refreshed = await queryResult({ ...task, resultUrl: undefined }, signal);
+                    if (refreshed.state !== "completed" || typeof refreshed.output !== "string" || refreshed.output === task.resultUrl) throw error;
+                    task = { ...task, resultUrl: refreshed.output };
+                    await storage.state.setItem(key, task);
+                    task = await saveResult(task, refreshed.output, signal);
+                }
             }
             await storage.state.setItem(key, task);
             return task;
