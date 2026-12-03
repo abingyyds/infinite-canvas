@@ -1,5 +1,6 @@
 import { network } from "@workbench/services/network/runtime";
 import { executeModel } from "@infinite-canvas/model-runtime/execute";
+import { isPublicMediaUrl } from "@infinite-canvas/model-runtime/object-storage";
 import type { ModelCall } from "@infinite-canvas/shared/model-execution";
 import { useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { createBrowserScriptHost } from "../model-plugin";
@@ -11,12 +12,13 @@ import { readMediaBlob } from "@workbench/services/file-storage";
 
 type ModelReference = { kind: "image"; media: ModelMediaInput } | { kind: "media"; media: ModelMediaInput; temporaryUrls: Map<string, Blob> };
 
-async function readReferences(references: ModelReference[], signal?: AbortSignal) {
+async function readReferences(references: ModelReference[], signal?: AbortSignal, keepPublicUrls = false) {
     signal?.throwIfAborted();
     const results = await Promise.allSettled(references.map(async (reference) => {
         signal?.throwIfAborted();
         const { media } = reference;
         let url = media.url;
+        if (keepPublicUrls && url && isPublicMediaUrl(url)) return url;
         if (media.storageKey) {
             if (reference.kind === "image") url = await imageToDataUrl(media, { signal });
             else {
@@ -70,13 +72,14 @@ export function createBrowserModels(): ModelAdapter {
         },
         async createVideoTask({ call, images, videos, audios, ...request }, options) {
             const temporaryUrls = new Map<string, Blob>();
+            const keepPublicUrls = call.scriptId === "openai-video" || call.scriptId === "openai-multimodal-video";
             try {
                 const submission = await executeModel({ ...browserRun(call, options), ...request, action: "video", inputs: async (signal) => {
                     const sources = await readReferences([
                         ...images.map((media) => ({ media, kind: "image" as const })),
                         ...(videos?.map((media) => ({ media, kind: "media" as const, temporaryUrls })) ?? []),
                         ...(audios?.map((media) => ({ media, kind: "media" as const, temporaryUrls })) ?? []),
-                    ], signal);
+                    ], signal, keepPublicUrls);
                     const audioIndex = images.length + (videos?.length ?? 0);
                     return { images: sources.slice(0, images.length), videos: videos && sources.slice(images.length, audioIndex), audios: audios && sources.slice(audioIndex) };
                 } }, createBrowserScriptHost(options?.signal));

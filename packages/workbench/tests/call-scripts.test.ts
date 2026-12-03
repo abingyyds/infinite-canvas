@@ -463,19 +463,22 @@ const videoFixtures: VideoFixture[] = [
     ...["openai-video", "openai-multimodal-video"].map((id): VideoFixture => ({
         id,
         create: {
-            name: "文件表单与创建任务 ID",
+            name: "JSON 素材 URL、布尔参数与创建任务 ID",
             input: { images: [imageUrl] },
             steps: [{
                 method: "post", url: root + "/v1/videos", headers: bearer,
-                data: id === "openai-video" ? [
-                    ["model", "test-model"], ["prompt", "测试提示词"], ["seconds", "6"], ["size", "1280x720"],
-                    ["input_reference", { name: "reference.png", type: "image/png", text: "image" }],
-                ] : [
-                    ["model", "test-model"], ["prompt", "测试提示词"], ["seconds", "6"], ["size", "1280x720"],
-                    ["resolution_name", "720p"], ["generate_audio", "true"], ["watermark", "false"], ["mode", "frames"], ["ratio", "16:9"],
-                    ["first_frame", { name: "ref.png", type: "image/png", text: "image" }],
-                    ["images", { name: "ref.png", type: "image/png", text: "image" }],
-                ],
+                data: {
+                    model: "test-model",
+                    prompt: "测试提示词",
+                    seconds: "6",
+                    size: "1280x720",
+                    resolution_name: "720p",
+                    generate_audio: true,
+                    watermark: false,
+                    mode: "frames",
+                    ratio: "16:9",
+                    ...(id === "openai-video" ? { input_reference: imageUrl } : { first_frame: imageUrl }),
+                },
                 response: { id: "task-1", object: "video", status: "queued" },
             }],
             result: { id: "task-1" },

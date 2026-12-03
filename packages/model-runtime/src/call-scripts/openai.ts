@@ -1,5 +1,5 @@
 import type { CallScript } from "@infinite-canvas/shared/models";
-import { createCallScriptSource } from "./template.js";
+import { createCallScriptSource, openAIVideoJsonBody } from "./template.js";
 
 export const openaiScripts: CallScript[] = [
     {
@@ -168,147 +168,20 @@ return text;`),
     {
         id: "openai-video",
         name: "Videos 协议视频",
-        description: "POST /v1/videos\n文生 / 单张参考图；查询与下载：/{id}、/{id}/content。",
+        description: "POST /v1/videos（JSON）\n文生 / 单张参考图 URL；查询与下载：/{id}、/{id}/content。",
         logo: "/icons/openai.svg",
         invertInDark: true,
         capability: "video",
-        source: createCallScriptSource("video", String.raw`const { model, prompt, images, videos, audios, taskId, options, utils } = params;
-// taskId 为空时创建任务；有值时查询一次，应用负责持续查询与恢复。
-function unwrap(payload) {
-    if (taskId && (payload.status === "failed" || payload.status === "cancelled")) {
-        return payload;
-    }
-    if (
-        payload.error ||
-        (payload.code !== undefined && payload.code !== 0 && payload.code !== "0")
-    ) {
-        throw new Error("video request failed");
-    }
-    return payload.code !== undefined ? payload.data : payload;
-}
-if (taskId) {
-    const state = unwrap(await utils.http.get("/videos/" + encodeURIComponent(taskId)));
-    if (state.status === "failed" || state.status === "cancelled") {
-        return { status: "failed" };
-    }
-    const url =
-        state.video_url ||
-        state.result_url ||
-        state.url ||
-        state.content?.video_url ||
-        state.content?.url;
-    if (url) {
-        return {
-            status: "completed",
-            result: { url },
-        };
-    }
-    if (state.status === "completed") {
-        return {
-            status: "completed",
-            result: await utils.http.get("/videos/" + encodeURIComponent(taskId) + "/content", {
-                responseType: "blob",
-            }),
-        };
-    }
-    return { status: "pending" };
-}
-// 标准 Videos 仅上传一个 input_reference 文件；多素材请选对应协议。
-if (images.length > 1 || videos.length || audios.length) {
-    throw new Error("SCRIPT_VIDEO_REFERENCES_UNSUPPORTED");
-}
-const form = new FormData();
-form.set("model", model);
-form.set("prompt", prompt);
-form.set("seconds", options.seconds);
-if (options.size) {
-    form.set("size", options.size);
-}
-if (images.length) {
-    form.append("input_reference", await utils.toBlob(images[0]), "reference.png");
-}
-const created = unwrap(await utils.http.post("/videos", form));
-return { id: created.id };`),
+        source: createCallScriptSource("video", openAIVideoJsonBody(false)),
     },
     {
         id: "openai-multimodal-video",
         name: "Videos 扩展协议视频",
-        description: "POST /v1/videos\n需支持 first_frame、image[]、video[]、audio[] 扩展字段。",
+        description: "POST /v1/videos（JSON）\n支持首尾帧和 images、videos、audios URL 数组。",
         logo: "/icons/openai.svg",
         invertInDark: true,
         capability: "video",
-        source: createCallScriptSource("video", String.raw`const { model, prompt, images, videos, audios, taskId, options, utils } = params;
-// taskId 为空时创建任务；有值时查询一次，应用负责持续查询与恢复。
-function unwrap(payload) {
-    if (taskId && (payload.status === "failed" || payload.status === "cancelled")) {
-        return payload;
-    }
-    if (
-        payload.error ||
-        (payload.code !== undefined && payload.code !== 0 && payload.code !== "0")
-    ) {
-        throw new Error("video request failed");
-    }
-    return payload.code !== undefined ? payload.data : payload;
-}
-if (taskId) {
-    const state = unwrap(await utils.http.get("/videos/" + encodeURIComponent(taskId)));
-    if (state.status === "failed" || state.status === "cancelled") {
-        return { status: "failed" };
-    }
-    const url =
-        state.video_url ||
-        state.result_url ||
-        state.url ||
-        state.content?.video_url ||
-        state.content?.url;
-    if (url) {
-        return {
-            status: "completed",
-            result: { url },
-        };
-    }
-    if (state.status === "completed") {
-        return {
-            status: "completed",
-            result: await utils.http.get("/videos/" + encodeURIComponent(taskId) + "/content", {
-                responseType: "blob",
-            }),
-        };
-    }
-    return { status: "pending" };
-}
-const { seconds, size, resolution, ratio, generateAudio, watermark, mode } = options;
-const form = new FormData();
-for (const [key, value] of Object.entries({
-    model,
-    prompt,
-    seconds,
-    size: size || "1280x720",
-    resolution_name: resolution,
-    generate_audio: generateAudio,
-    watermark,
-    mode,
-})) {
-    form.set(key, String(value));
-}
-if (ratio && ratio !== "auto") {
-    form.set("ratio", ratio);
-}
-for (let i = 0; i < images.length; i++) {
-    const blob = await utils.toBlob(images[i]);
-    const field = mode === "frames" ? (i === 0 ? "first_frame" : "last_frame") : "image[]";
-    form.append(field, blob, "ref.png");
-    form.append("images", blob, "ref.png");
-}
-for (const url of videos) {
-    form.append("video[]", await utils.toBlob(url), "ref.mp4");
-}
-for (const url of audios) {
-    form.append("audio[]", await utils.toBlob(url), "ref.mp3");
-}
-const created = unwrap(await utils.http.post("/videos", form));
-return { id: created.id };`),
+        source: createCallScriptSource("video"),
     },
     {
         id: "openai-audio",

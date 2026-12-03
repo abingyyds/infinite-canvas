@@ -82,10 +82,77 @@ const {
 } = options;`,
 };
 
+/** OpenAI 兼容 Videos 请求，提交公开 URL 并按原任务 ID 查询。 */
+export function openAIVideoJsonBody(multimodal = true) {
+    const references = multimodal ? `const [imageUrls, videoUrls, audioUrls] = await Promise.all([
+    Promise.all(images.map((source) => utils.toPublicUrl(source))),
+    Promise.all(videos.map((source) => utils.toPublicUrl(source))),
+    Promise.all(audios.map((source) => utils.toPublicUrl(source))),
+]);
+if (mode === "frames") {
+    if (imageUrls[0]) body.first_frame = imageUrls[0];
+    if (imageUrls[1]) body.last_frame = imageUrls[1];
+} else if (imageUrls.length) {
+    body.images = imageUrls;
+}
+if (videoUrls.length) body.videos = videoUrls;
+if (audioUrls.length) body.audios = audioUrls;` : `if (images.length > 1 || videos.length || audios.length) {
+    throw new Error("SCRIPT_VIDEO_REFERENCES_UNSUPPORTED");
+}
+if (images[0]) body.input_reference = await utils.toPublicUrl(images[0]);`;
+
+    return `${destructuring.video}
+
+function unwrap(payload) {
+    const data = payload.data && typeof payload.data === "object" ? payload.data : payload;
+    if (taskId && ["failed", "cancelled", "canceled", "expired"].includes(data.status)) {
+        return data;
+    }
+    if (data.error || payload.error || (payload.code !== undefined && payload.code !== 0 && payload.code !== "0")) {
+        const error = data.error || payload.error;
+        const message = typeof error === "string" ? error : error?.message;
+        throw new Error(message || data.message || payload.message || payload.msg || "video request failed");
+    }
+    return data;
+}
+
+if (taskId) {
+    const path = "/videos/" + encodeURIComponent(taskId);
+    const state = unwrap(await utils.http.get(path));
+    if (["failed", "cancelled", "canceled", "expired"].includes(state.status)) {
+        return { status: "failed" };
+    }
+    const url = state.video_url || state.result_url || state.url || state.content?.video_url || state.content?.url;
+    if (url) {
+        return { status: "completed", result: { url } };
+    }
+    if (state.status === "completed") {
+        const result = await utils.http.get(path + "/content", { responseType: "blob" });
+        return { status: "completed", result };
+    }
+    return { status: "pending" };
+}
+
+const body = {
+    model,
+    prompt,
+    seconds,
+    ...(size ? { size } : {}),
+    resolution_name: resolution,
+    generate_audio: generateAudio,
+    watermark,
+    mode,
+    ...(ratio && ratio !== "auto" ? { ratio } : {}),
+};
+${references}
+const created = unwrap(await utils.http.post("/videos", body));
+return { id: created.id || created.task_id || created.taskId };`;
+}
+
 /**
  * 内置源码与新建模板使用同一份参数注释，扩展参数时只维护这里。
  */
-export function createCallScriptSource(capability: ModelCapability, body = `${destructuring[capability]}\n\n// 在这里调用服务并 return 结果；工具方法通过 utils.xxx 使用。\nthrow new Error("SCRIPT_NOT_IMPLEMENTED");`) {
+export function createCallScriptSource(capability: ModelCapability, body = capability === "video" ? openAIVideoJsonBody() : `${destructuring[capability]}\n\n// 在这里调用服务并 return 结果；工具方法通过 utils.xxx 使用。\nthrow new Error("SCRIPT_NOT_IMPLEMENTED");`) {
     const lines = [
         "由应用调用 main(params)，无需手动调用；按需从 params 解构，新增参数不影响现有写法。",
         "请求配置和请求体按字段换行，嵌套对象分层缩进；长条件、循环及链式处理分行书写。",
@@ -100,7 +167,9 @@ export function createCallScriptSource(capability: ModelCapability, body = `${de
         "@param {string[]} params.images 参考图片原始链接（http / blob / data URL），按输入顺序排列",
         "@param {string[]} params.videos 参考视频原始链接（http / blob / data URL），按输入顺序排列",
         "@param {string[]} params.audios 参考音频原始链接（http / blob / data URL），按输入顺序排列",
-        "素材不预先下载或转换；需要文件或 Base64 时由脚本调用 utils.toBlob / utils.toDataUrl。",
+        capability === "video"
+            ? "默认视频模板用 JSON 提交公开素材链接，使用 utils.toPublicUrl 处理本地素材。原生协议需要文件或 Base64 时，由脚本显式转换。"
+            : "需要文件或 Base64 时由脚本调用 utils.toBlob / utils.toDataUrl。",
         "@param {Array<{role:string,content:string|Array<object>}>} params.messages 文本对话消息，含系统消息",
         "@param {string|undefined} params.taskId 视频创建时未设置；查询时为创建返回的 id",
         "@param {AbortSignal|undefined} params.signal 取消信号；utils 中的请求自动携带",

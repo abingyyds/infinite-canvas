@@ -116,8 +116,9 @@ Kling 只选择「Kling 协议视频」，由是否连接图片决定创建路�
 另有以下通用或专用入口：
 
 - `Grok2API 协议视频`：`POST /v1/videos/generations`，用于 chenyme/grok2api；文生、单张首帧或多图参考，使用 `GET /v1/videos/{request_id}` 查询。
-- `Videos 协议视频`：`POST /v1/videos`，使用标准 `input_reference` 上传一张参考图；`GET /v1/videos/{id}` 查询，必要时从 `/{id}/content` 下载。适用于提供该格式的服务。
-- `Videos 扩展协议视频`：同为 `/v1/videos`，使用 `first_frame`、`image[]`、`video[]`、`audio[]` 等扩展文件字段，仅用于明确支持这些字段的服务。
+- `Videos 协议视频` 使用 `POST /v1/videos` 提交 JSON，单张参考图使用 `input_reference` URL。通过 `GET /v1/videos/{id}` 查询，必要时从 `/{id}/content` 下载。
+- `Videos 扩展协议视频` 同样提交 JSON，首尾帧使用 `first_frame` 和 `last_frame`，多素材使用 `images`、`videos` 和 `audios` URL 数组。请选择支持对应字段的渠道。
+- 两种脚本会保留已有公网链接。浏览器本地素材先上传到已配置的 S3 兼容对象存储，再提交返回的 URL。
 - 保留 Gemini 原生 Veo 和 Agnes 视频脚本；Agnes 的本地参考素材同样可通过对象存储转成公开链接。
 
 原生查询使用各自约定：Seedance 在创建路径后加 `/{id}`；Wan 使用 `/api/v1/tasks/{id}`；Kling 在对应创建路径后加 `/{id}`；Vidu 使用 `/ent/v2/tasks/{id}/creations`；Grok 使用 `/v1/videos/{id}`；MiniMax 先查询 `/v1/query/video_generation?task_id={id}`，成功后通过 `/v1/files/retrieve?file_id=...` 获取下载链接。
