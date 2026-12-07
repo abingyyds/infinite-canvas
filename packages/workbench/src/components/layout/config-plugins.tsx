@@ -27,6 +27,7 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
     const states = usePluginStore((state) => state.states);
     const [spec, setSpec] = useState("");
     const [registry, setRegistry] = useState(DEFAULT_PLUGIN_REGISTRY);
+    const [trustedOnly, setTrustedOnly] = useState(false);
     const [registryOpen, setRegistryOpen] = useState(false);
     const [page, setPage] = useState("mine");
     const [sourceRevision, setSourceRevision] = useState(0);
@@ -43,7 +44,9 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
         let active = true;
         void Promise.all([
             adapter.config().then((config) => {
-                if (active && !signal.aborted && !registryEdited.current) setRegistry(config.registry);
+                if (!active || signal.aborted) return;
+                setTrustedOnly(Boolean(config.trustedOnly));
+                if (!registryEdited.current) setRegistry(config.registry);
             }),
             refreshPlugins(),
         ]).catch((error) => { if (active && !signal.aborted) setError(getPluginErrorMessage(error)); });
@@ -118,7 +121,7 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
                 <div className="flex items-center gap-1">
                     {page === "mine" && adapter.localDirectory ? <Button variant="ghost" size="sm" onClick={() => void adapter.localDirectory!().then((directory) => copyText(pluginAiPrompt(directory), "已复制，发给你的 AI 助手并补充想要的插件")).catch((reason) => setError(getPluginErrorMessage(reason)))}><Copy className="size-4" />让 AI 帮我写插件</Button> : null}
                     {page === "mine" && adapter.localDirectory ? <Button variant="ghost" size="sm" disabled={Boolean(busy.reload)} onClick={() => void run("reload", refreshPlugins, "已重新加载本地插件")}><RefreshCw className="size-4" />重新加载本地插件</Button> : null}
-                    {page === "install" ? <Button variant="ghost" size="sm" onClick={() => setRegistryOpen(true)}><Settings2 className="size-4" />下载源设置</Button> : null}
+                    {page === "install" && !trustedOnly ? <Button variant="ghost" size="sm" onClick={() => setRegistryOpen(true)}><Settings2 className="size-4" />下载源设置</Button> : null}
                 </div>
             </div>
         <Dialog open={registryOpen} onOpenChange={setRegistryOpen}>
@@ -164,7 +167,7 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
         </div>
             </TabsContent>
             <TabsContent value="install" className="space-y-6">
-        <div className="flex flex-wrap gap-2">
+        {!trustedOnly ? <div className="flex flex-wrap gap-2">
             <Input aria-label="插件包地址" className="min-w-48 flex-1" disabled={Boolean(busy.install)} placeholder="输入插件包地址，例如 https://example.com/canvas-plugin-xxx-1.0.0.tgz" value={spec} onChange={(event) => setSpec(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && spec && !busy.install) void install(); }} />
             <Button disabled={!spec || Boolean(busy.install)} onClick={() => void install()}><Download className="size-4" />{busy.install ? "正在安装…" : "安装"}</Button>
             <input ref={uploadInput} type="file" accept=".tgz,.tar.gz,application/gzip" className="hidden" onChange={(event) => {
@@ -173,7 +176,7 @@ export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
                 if (file) uploadPackage(file);
             }} />
             <Button variant="outline" title="支持 .tgz 插件文件，最大 30 MB" disabled={Boolean(busy.install)} onClick={() => uploadInput.current?.click()}><Upload className="size-4" />上传插件包</Button>
-        </div>
+        </div> : null}
                 <PluginMarket key={sourceRevision} />
             </TabsContent>
         </Tabs>

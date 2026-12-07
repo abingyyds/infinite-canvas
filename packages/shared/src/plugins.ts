@@ -143,7 +143,7 @@ export function getPluginErrorMessage(error: unknown) {
  */
 export interface PluginAdapter {
     list(): Promise<InstalledPlugin[]>;
-    config(): Promise<PluginRegistryConfig & { skipThirdPartyPlugins?: boolean }>;
+    config(): Promise<PluginRegistryConfig & { skipThirdPartyPlugins?: boolean; trustedOnly?: boolean }>;
     /** 读取当前下载源的插件市场列表。 */
     index(): Promise<PluginIndex>;
     configure(config: PluginRegistryConfig): Promise<void>;

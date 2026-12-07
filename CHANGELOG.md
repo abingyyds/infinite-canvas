@@ -2,6 +2,7 @@
 
 ## Unreleased
 
++ [调整] 托管版开放安装官方插件源里的插件（如多格式渲染器、调用统计、主题等），同时继续禁止自定义下载源、外部包链接和本地上传包。
 + [调整] 托管内置网关的视频生成统一使用 `/api/v1/videos` 标准 JSON 协议（`seconds`、`resolution`、`size`、`image_urls`、`first_frame_image`/`last_frame_image`、`video_url`/`audio_url`），支持直接读取 `task_result.videos` 成片地址，并补充 `768p`、`1440p` 视频清晰度选项。
 + [修复] 修复网页版和托管版视频生成完成或查询原任务时误报「已停止等待本次生成。」、无法写回画布节点的问题。
 + [调整] Railway 托管入口默认使用 1.0，保留原管理后台和同源 Go 接口。

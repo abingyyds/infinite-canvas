@@ -167,15 +167,34 @@ export function createBrowserPlugins(trustedOnly = false): PluginAdapter {
         },
     };
     if (!trustedOnly) return adapter;
-    const unavailable = async () => { throw new Error("托管版仅运行内置工作台插件"); };
+    const isTrusted = (record: BrowserPlugin) => record.registry === DEFAULT_PLUGIN_REGISTRY && !record.uploaded;
+    const unavailable = async () => { throw new PluginError("PLUGIN_INVALID"); };
+    const assertTrusted = async (id: string) => {
+        const record = (await records()).find((item) => item.package.infiniteCanvas.id === id);
+        if (!record || !isTrusted(record)) throw new PluginError("PLUGIN_NOT_FOUND");
+    };
     return {
         ...adapter,
-        list: async () => [],
-        install: unavailable,
+        list: async () => (await records()).filter(isTrusted),
+        config: async () => ({ registry: DEFAULT_PLUGIN_REGISTRY, trustedOnly: true }),
+        index: async () => fetchPluginIndex(fetchResource, DEFAULT_PLUGIN_REGISTRY),
+        configure: unavailable,
+        install: async (request: PluginInstall, signal) => {
+            try {
+                const { bytes } = await fetchPluginTarball(fetchResource, DEFAULT_PLUGIN_REGISTRY, request, signal);
+                const { record, files, source } = await archiveRecord(bytes, DEFAULT_PLUGIN_REGISTRY, signal, request.name);
+                return await commit(record, files, source, signal);
+            } catch (error) {
+                if (signal?.aborted) throw error;
+                if (error instanceof PluginError && error.code === "PLUGIN_PACKAGE_INVALID") throw new PluginError("PLUGIN_INVALID");
+                console.error("[plugins] official installation failed", error);
+                throw error instanceof PluginError ? error : new PluginError("PLUGIN_INSTALL_FAILED", { cause: error });
+            }
+        },
         inspectPackage: unavailable,
         installPackage: unavailable,
-        source: unavailable,
-        clientFile: unavailable,
-        asset: unavailable,
+        source: async (id, version, generation) => { await assertTrusted(id); return adapter.source(id, version, generation); },
+        clientFile: async (expected, path) => { await assertTrusted(expected.package.infiniteCanvas.id); return adapter.clientFile!(expected, path); },
+        asset: async (id, version, kind, generation) => { await assertTrusted(id); return adapter.asset(id, version, kind, generation); },
     };
 }
