@@ -79,6 +79,7 @@ function readStructuredVideoUrl(value: unknown, depth = 0): string {
 
     const video = asRecord(value.video);
     const output = asRecord(value.output);
+    const taskResult = asRecord(value.task_result);
     return pickFirst([
         readStructuredVideoUrl(video?.url, depth + 1),
         readStructuredVideoUrl(video?.video_url, depth + 1),
@@ -94,6 +95,8 @@ function readStructuredVideoUrl(value: unknown, depth = 0): string {
         readStructuredVideoUrl(output?.video_url, depth + 1),
         readStructuredVideoUrl(output?.url, depth + 1),
         readStructuredVideoUrl(output?.videos, depth + 1),
+        readStructuredVideoUrl(taskResult?.videos, depth + 1),
+        readStructuredVideoUrl(value.videos, depth + 1),
         readStructuredVideoUrl(value.result, depth + 1),
         readStructuredVideoUrl(value.data, depth + 1),
     ]);

@@ -47,63 +47,22 @@ async function submitVideo({ call, prompt, images, videos = [], audios = [], opt
         Promise.all(videos.map((media) => hostedReference(media, "media", signal))),
         Promise.all(audios.map((media) => hostedReference(media, "media", signal))),
     ]);
-    let endpoint = "/api/v1/videos";
-    let payload: Record<string, unknown>;
-    if (/grok.*(?:video|imagine)/i.test(model)) {
-        if (videoUrls.length || audioUrls.length) throw new ModelExecutionError("MODEL_FAILED", "当前 Grok 视频接口仅支持参考图片");
-        endpoint += "/generations";
-        const preview = /(?:1[.-]5|preview)/i.test(model);
-        if (preview && imageUrls.length !== 1) throw new ModelExecutionError("MODEL_FAILED", "当前 Grok 模型需要一张首帧图片");
-        payload = {
-            model, prompt, duration: Number(options.seconds), aspect_ratio: options.ratio,
-            ...(preview ? { image: { url: imageUrls[0] } } : {
-                resolution: options.resolution,
-                ...(imageUrls.length && { reference_images: imageUrls }),
-            }),
-        };
-    } else if (/doubao-seedance/i.test(model)) {
-        payload = {
-            model,
-            content: [
-                ...(prompt.trim() ? [{ type: "text", text: prompt }] : []),
-                ...imageUrls.map((url, index) => ({
-                    type: "image_url", image_url: { url },
-                    role: options.mode === "frames" ? (index === 0 ? "first_frame" : "last_frame") : "reference_image",
-                })),
-                ...videoUrls.map((url) => ({ type: "video_url", video_url: { url }, role: "reference_video" })),
-                ...audioUrls.map((url) => ({ type: "audio_url", audio_url: { url }, role: "reference_audio" })),
-            ],
-            ratio: options.ratio,
-            resolution: options.resolution,
-            duration: Number(options.seconds),
-            generate_audio: options.generateAudio,
-            watermark: options.watermark,
-        };
-    } else if (/seedance|veo-|omni-/i.test(model)) {
-        if (videoUrls.length || audioUrls.length) throw new ModelExecutionError("MODEL_FAILED", "当前网关协议仅支持参考图片");
-        payload = {
-            model, prompt, duration: Number(options.seconds) || 6,
-            metadata: { ratio: options.ratio, resolution: options.resolution, generate_audio: options.generateAudio, watermark: options.watermark },
-            ...(imageUrls.length && { image: imageUrls[0] }),
-            ...(imageUrls.length > 1 && { images: imageUrls }),
-        };
-    } else {
-        payload = {
-            model, prompt, seconds: options.seconds,
-            ...(options.size && { size: options.size }),
-            resolution_name: options.resolution,
-            generate_audio: options.generateAudio,
-            watermark: options.watermark,
-            mode: options.mode,
-            ...(options.mode === "frames" ? {
-                ...(imageUrls[0] && { first_frame: imageUrls[0] }),
-                ...(imageUrls[1] && { last_frame: imageUrls[1] }),
-            } : imageUrls.length && { images: imageUrls }),
-            ...(videoUrls.length && { videos: videoUrls }),
-            ...(audioUrls.length && { audios: audioUrls }),
-        };
-    }
-    const result = await hostedModelJson<VideoResponse>(endpoint, jsonRequest(payload, signal));
+    const seconds = Number(options.seconds);
+    const useFrames = options.mode === "frames" && imageUrls.length === 2;
+    const payload: Record<string, unknown> = {
+        model,
+        prompt,
+        ...(Number.isFinite(seconds) && seconds > 0 && { seconds }),
+        resolution: options.resolution,
+        size: options.ratio || options.size || "16:9",
+        generate_audio: options.generateAudio,
+        ...(useFrames
+            ? { first_frame_image: imageUrls[0], last_frame_image: imageUrls[1] }
+            : imageUrls.length && { image_urls: imageUrls }),
+        ...(videoUrls.length === 1 ? { video_url: videoUrls[0] } : videoUrls.length > 1 && { video_urls: videoUrls }),
+        ...(audioUrls.length === 1 ? { audio_url: audioUrls[0] } : audioUrls.length > 1 && { audio_urls: audioUrls }),
+    };
+    const result = await hostedModelJson<VideoResponse>("/api/v1/videos", jsonRequest(payload, signal));
     const id = readVideoTaskId(result);
     if (!id) throw new ModelExecutionError("MODEL_RESULT_MISSING", "网关未返回视频任务编号，请在渠道记录中核对");
     return { id };
