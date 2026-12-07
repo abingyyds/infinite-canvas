@@ -99,16 +99,16 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
         for (const request of generationRequestsRef.current.values()) if (request.controller.signal === signal) request.controller.abort();
     }, []);
     const task = useCanvasTasks(session, cancelTask);
-    const applyResult = useCallback((nodeId: string, kind: "image" | "video" | "text" | "audio", signal: AbortSignal, update: (nodes: CanvasNodeData[]) => CanvasNodeData[], taskId?: string) => {
+    const applyResult = useCallback((nodeId: string, kind: "image" | "video" | "text" | "audio", signal: AbortSignal, update: (nodes: CanvasNodeData[]) => CanvasNodeData[], taskId?: string, managedTask = true) => {
         signal.throwIfAborted();
-        if (taskId && !task.canApply(taskId, nodeId, signal)) throw new ModelExecutionError("MODEL_TASK_CANCELLED");
+        if (managedTask && taskId && !task.canApply(taskId, nodeId, signal)) throw new ModelExecutionError("MODEL_TASK_CANCELLED");
         const document = session.getSnapshot();
         const target = document.nodes.find((node) => node.id === nodeId);
         if (!target) return false;
         const nodes = update(document.nodes);
         if (nodes.find((node) => node.id === nodeId) === target) return false;
         session.updateDocument(() => ({ nodes, connections: document.connections }), { source: { kind: "system", id: "generation" }, history: false });
-        if (taskId) task.applied(taskId, signal);
+        if (managedTask && taskId) task.applied(taskId, signal);
         emitPluginEvent("result.applied", { projectId: session.projectId, kind, nodeIds: [nodeId], ...(taskId ? { taskId } : {}) });
         const applied = nodes.find((node) => node.id === nodeId);
         if (applied) registerCanvasNodeAsset(applied, "生成");
@@ -189,6 +189,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             await readWebVideoTaskResult(session, binding, () => useConfigStore.getState().config, signal, (video) => applyResult(binding.nodeId, "video", signal, (nodes) =>
                 nodes.map((node) => isWebVideoTaskOwner(projectId, node, binding) && sameWebVideoTask(node.metadata?.webVideoTask, binding) ? applyGeneratedVideo(node, video) : node),
                 binding.id,
+                false,
             ), { expected: options?.previous ?? null, originalFingerprint: options?.originalFingerprint, onAccepted: () => { accepted = true; options?.onAccepted?.(); } });
         } catch (error) {
             if (accepted) throw error;
