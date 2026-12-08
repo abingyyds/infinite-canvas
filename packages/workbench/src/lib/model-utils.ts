@@ -1,6 +1,6 @@
 import type { ModelCapability } from "@infinite-canvas/shared/models";
 
-const VIDEO_KEYWORDS = ["video", "sora", "veo", "kling", "hailuo", "seedance", "vidu", "runway", "luma", "pixverse", "gemini-omni", "即梦", "可灵", "海螺"];
+const VIDEO_KEYWORDS = ["video", "sora", "veo", "kling", "hailuo", "seedance", "vidu", "runway", "luma", "pixverse", "gemini-omni", "magi", "minimax-h", "grok-imagine", "即梦", "可灵", "海螺"];
 const AUDIO_KEYWORDS = ["audio", "tts", "speech", "voice", "music", "sound", "suno", "lyria"];
 const IMAGE_KEYWORDS = ["seedream", "gpt-image", "image", "dall-e", "dalle", "imagen", "flux", "sdxl", "stable-diffusion", "midjourney", "t2i", "i2i", "nano-banana", "nano_banana", "nano banana", "nanobanana"];
 
@@ -9,9 +9,9 @@ const IMAGE_KEYWORDS = ["seedream", "gpt-image", "image", "dall-e", "dalle", "im
  */
 export function guessCapability(name: string): ModelCapability {
     const value = name.toLowerCase();
+    if (IMAGE_KEYWORDS.some((keyword) => value.includes(keyword)) && !value.includes("video")) return "image";
     if (VIDEO_KEYWORDS.some((keyword) => value.includes(keyword))) return "video";
     if (AUDIO_KEYWORDS.some((keyword) => value.includes(keyword))) return "audio";
-    if (IMAGE_KEYWORDS.some((keyword) => value.includes(keyword))) return "image";
     if (/(?:^|[\/_-])wanx?\d/.test(value)) return "video";
     return "text";
 }

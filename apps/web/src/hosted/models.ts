@@ -14,6 +14,9 @@ let allowCustom = true;
 
 export async function configureHostedModels() {
     setBrowserReferenceUpload((source, signal) => getHostedAccount().user ? uploadHostedReference(source, signal) : undefined);
+    if (getHostedAccount().user) {
+        await goRequest("/api/gateway/models", { method: "POST" }).catch(() => {});
+    }
     const settings = await loadHostedSettings();
     const catalog = settings.modelChannel;
     allowCustom = catalog.allowCustomChannel !== false;
