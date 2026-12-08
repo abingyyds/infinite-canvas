@@ -143,8 +143,8 @@ export function loadHostedSettings() {
     return goData<HostedSettings>("/api/settings");
 }
 
-export async function submitHostedLogin(mode: "login" | "register", form: HostedLogin, redirect: string) {
-    const result = await goData<{ token: string }>(`/api/auth/${mode}`, jsonRequest({ ...form, siteHost: location.host }), "");
+export async function submitHostedLogin(form: HostedLogin, redirect: string) {
+    const result = await goData<{ token: string }>("/api/auth/login", jsonRequest({ ...form, siteHost: location.host }), "");
     if (!result?.token) throw new Error("登录接口没有返回站点会话");
     rememberSession(result.token);
     location.replace(redirect);

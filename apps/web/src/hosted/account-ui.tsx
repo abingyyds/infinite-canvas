@@ -59,7 +59,6 @@ export function registerHostedAccountAction() {
 export function HostedLoginPage() {
     const [search] = useSearchParams();
     const redirect = safeHostedRedirect(search.get("redirect"));
-    const [mode, setMode] = useState<"login" | "register">("login");
     const [settings, setSettings] = useState<{ allowRegister: boolean | null; linuxDo: { enabled: boolean } }>();
     const [challenge, setChallenge] = useState<{ enabled: boolean; siteKey: string }>();
     const [proof, setProof] = useState("");
@@ -80,7 +79,7 @@ export function HostedLoginPage() {
 
     useEffect(() => {
         setProof("");
-        if (mode !== "login" || !challenge?.enabled || !challenge.siteKey) return;
+        if (!challenge?.enabled || !challenge.siteKey) return;
         let active = true;
         void loadTurnstile().then((api) => {
             if (!active || !container.current) return;
@@ -99,7 +98,7 @@ export function HostedLoginPage() {
             if (widget.current !== null) turnstile()?.remove(widget.current);
             widget.current = null;
         };
-    }, [challenge, mode]);
+    }, [challenge]);
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -107,10 +106,10 @@ export function HostedLoginPage() {
         setBusy(true);
         setError("");
         try {
-            await submitHostedLogin(mode, {
+            await submitHostedLogin({
                 username: String(values.get("username") || "").trim(),
                 password: String(values.get("password") || ""),
-                turnstileToken: mode === "login" ? proof || undefined : undefined,
+                turnstileToken: proof || undefined,
                 twoFactorCode: String(values.get("otp") || "").trim() || undefined,
             }, redirect);
         } catch (failure) {
@@ -124,19 +123,18 @@ export function HostedLoginPage() {
 
     return <main className="h-full overflow-auto p-6">
         <div className="mx-auto max-w-sm pt-16">
-            <h1 className="mb-6 text-2xl font-semibold">{mode === "login" ? "登录无限画布" : "注册账号"}</h1>
+            <h1 className="mb-6 text-2xl font-semibold">登录无限画布</h1>
             <form onSubmit={submit} className="space-y-4">
                 <label className="block space-y-1.5 text-sm"><span>用户名</span><Input name="username" autoComplete="username" required /></label>
-                <label className="block space-y-1.5 text-sm"><span>密码</span><Input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required /></label>
-                {mode === "login" && needsTwoFactor && <label className="block space-y-1.5 text-sm"><span>二次验证码</span><Input name="otp" autoComplete="one-time-code" required /></label>}
-                {mode === "login" && challenge?.enabled && <div ref={container} />}
+                <label className="block space-y-1.5 text-sm"><span>密码</span><Input name="password" type="password" autoComplete="current-password" required /></label>
+                {needsTwoFactor && <label className="block space-y-1.5 text-sm"><span>二次验证码</span><Input name="otp" autoComplete="one-time-code" required /></label>}
+                {challenge?.enabled && <div ref={container} />}
                 {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-                <Button type="submit" className="w-full" disabled={busy || (mode === "login" && (!challenge || challenge.enabled && !proof))}>{mode === "login" ? "登录" : "注册"}</Button>
+                <Button type="submit" className="w-full" disabled={busy || !challenge || (challenge.enabled && !proof)}>登录</Button>
             </form>
-            <div className="mt-4 flex flex-wrap gap-4 text-sm">
-                {settings?.linuxDo.enabled && <a className="underline" href={`/api/auth/linux-do/authorize?redirect=${encodeURIComponent(redirect)}`}>使用 Linux DO 登录</a>}
-                {(mode === "register" || settings && settings.allowRegister !== false) && <button type="button" className="underline" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>{mode === "login" ? "注册账号" : "已有账号，返回登录"}</button>}
-            </div>
+            {settings?.linuxDo.enabled && <div className="mt-4 flex flex-wrap gap-4 text-sm">
+                <a className="underline" href={`/api/auth/linux-do/authorize?redirect=${encodeURIComponent(redirect)}`}>使用 Linux DO 登录</a>
+            </div>}
         </div>
     </main>;
 }

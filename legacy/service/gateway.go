@@ -429,15 +429,15 @@ func loginMainGateway(baseURL string, siteHost string, username string, password
 	}
 	defer response.Body.Close()
 	cookie := buildGatewayCookie(response.Header.Values("Set-Cookie"))
-	if cookie == "" {
-		return gatewayLoginResult{}, safeMessageError{message: "网关登录成功但未返回会话信息"}
-	}
 	var payload map[string]any
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		return gatewayLoginResult{}, err
 	}
 	if isGatewayFalse(payload) {
 		return gatewayLoginResult{}, safeMessageError{message: gatewayMessage(payload, "网关登录失败")}
+	}
+	if cookie == "" {
+		return gatewayLoginResult{}, safeMessageError{message: "网关登录成功但未返回会话信息"}
 	}
 	user := extractGatewayUser(payload)
 	sessionCookie := cookie
@@ -505,15 +505,15 @@ func loginSiteGateway(baseURL string, siteHost string, username string, password
 	}
 	defer response.Body.Close()
 	cookie := buildGatewayCookie(response.Header.Values("Set-Cookie"))
-	if cookie == "" {
-		return gatewayLoginResult{}, safeMessageError{message: "网关登录成功但未返回会话信息"}
-	}
 	var payload map[string]any
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		return gatewayLoginResult{}, err
 	}
 	if isGatewayFalse(payload) {
 		return gatewayLoginResult{}, safeMessageError{message: gatewayMessage(payload, "网关登录失败")}
+	}
+	if cookie == "" {
+		return gatewayLoginResult{}, safeMessageError{message: "网关登录成功但未返回会话信息"}
 	}
 	user := extractGatewayUser(payload)
 	sessionCookie := cookie
