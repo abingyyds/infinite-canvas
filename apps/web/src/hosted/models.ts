@@ -52,7 +52,7 @@ async function submitVideo({ call, prompt, images, videos = [], audios = [], opt
     const payload: Record<string, unknown> = {
         model,
         prompt,
-        ...(Number.isFinite(seconds) && seconds > 0 && { seconds }),
+        ...(Number.isFinite(seconds) && seconds > 0 && { seconds: String(seconds) }),
         resolution: options.resolution,
         size: options.ratio || options.size || "16:9",
         generate_audio: options.generateAudio,
