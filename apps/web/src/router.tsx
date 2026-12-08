@@ -15,6 +15,15 @@ import { CANVAS_HOSTED } from "@/constant/runtime-config";
 import { HostedLoginPage } from "./hosted/account-ui";
 
 export const router = createBrowserRouter([
+    ...(CANVAS_HOSTED ? [{
+        path: "/login",
+        element: (
+            <>
+                <AnalyticsTracker />
+                <HostedLoginPage />
+            </>
+        ),
+    }] : []),
     {
         element: (
             <UserLayout>
@@ -32,7 +41,6 @@ export const router = createBrowserRouter([
             { path: "/canvas", element: <CanvasPage /> },
             { path: "/canvas/:id", element: <CanvasProjectPage /> },
             ...(CANVAS_HOSTED ? [
-                { path: "/login", element: <HostedLoginPage /> },
                 { path: "/legacy-tasks", lazy: async () => ({ Component: (await import("./hosted/tasks-page")).LegacyTasksPage }) },
             ] : []),
             { path: "*", element: <NotFound /> },

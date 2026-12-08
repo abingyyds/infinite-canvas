@@ -121,9 +121,15 @@ export function HostedLoginPage() {
         } finally { setBusy(false); }
     }
 
-    return <main className="h-full overflow-auto p-6">
-        <div className="mx-auto max-w-sm pt-16">
-            <h1 className="mb-6 text-2xl font-semibold">登录无限画布</h1>
+    return <main className="flex min-h-dvh items-center justify-center overflow-auto bg-background p-6 text-foreground">
+        <div className="w-full max-w-sm space-y-6">
+            <div className="flex flex-col items-center gap-3 text-center">
+                <span className="size-10 bg-current" style={{ mask: "url(/logo.svg) center / contain no-repeat" }} />
+                <div className="space-y-1">
+                    <h1 className="text-2xl font-semibold tracking-tight">无限画布</h1>
+                    <p className="text-sm text-muted-foreground">登录站点账号以继续使用</p>
+                </div>
+            </div>
             <form onSubmit={submit} className="space-y-4">
                 <label className="block space-y-1.5 text-sm"><span>用户名</span><Input name="username" autoComplete="username" required /></label>
                 <label className="block space-y-1.5 text-sm"><span>密码</span><Input name="password" type="password" autoComplete="current-password" required /></label>
@@ -132,7 +138,7 @@ export function HostedLoginPage() {
                 {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
                 <Button type="submit" className="w-full" disabled={busy || !challenge || (challenge.enabled && !proof)}>登录</Button>
             </form>
-            {settings?.linuxDo.enabled && <div className="mt-4 flex flex-wrap gap-4 text-sm">
+            {settings?.linuxDo.enabled && <div className="text-center text-sm">
                 <a className="underline" href={`/api/auth/linux-do/authorize?redirect=${encodeURIComponent(redirect)}`}>使用 Linux DO 登录</a>
             </div>}
         </div>
