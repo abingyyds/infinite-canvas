@@ -14,6 +14,7 @@ export type HostedSettings = {
     auth: { allowRegister: boolean | null; linuxDo: { enabled: boolean } };
     modelChannel: {
         availableModels: string[];
+        modelCategories?: Record<string, string>;
         defaultImageModel: string;
         defaultVideoModel: string;
         defaultTextModel: string;

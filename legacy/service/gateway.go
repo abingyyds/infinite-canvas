@@ -164,13 +164,14 @@ func (err gatewayTwoFactorError) SafeMessage() string { return err.message }
 func (err gatewayTwoFactorError) Code() string        { return err.code }
 
 type gatewayFetchResult struct {
-	Models []string
-	Source string
+	Models     []string
+	Categories map[string]string
+	Source     string
 }
 
 type gatewayModelRow struct {
-	ID       string
-	Category string
+	ID       string `json:"id"`
+	Category string `json:"category,omitempty"`
 }
 
 var gatewayHTTPClient = &http.Client{
@@ -276,7 +277,7 @@ func GatewayAccountStatus(userID string) (GatewayStatus, error) {
 	if err != nil || !ok {
 		return GatewayStatus{Connected: false}, err
 	}
-	models := parseGatewayModels(account.Models)
+	models, _ := parseGatewayModels(account.Models)
 	public := publicGatewayAccount(account)
 	return GatewayStatus{Connected: true, Account: &public, Models: models}, nil
 }
@@ -293,7 +294,7 @@ func RefreshGatewayModels(userID string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	account.Models = encodeGatewayModels(fetched.Models)
+	account.Models = encodeGatewayModels(fetched.Models, fetched.Categories)
 	account.ModelsSource = fetched.Source
 	account.UpdatedAt = now()
 	_, err = repository.SaveGatewayAccount(account)
@@ -311,7 +312,7 @@ func UserGatewayChannel(userID string, modelName string) (model.ModelChannel, bo
 	if strings.TrimSpace(account.APIKey) == "" {
 		return model.ModelChannel{}, false, nil
 	}
-	models := parseGatewayModels(account.Models)
+	models, _ := parseGatewayModels(account.Models)
 	if len(models) > 0 && !containsString(models, modelName) {
 		return model.ModelChannel{}, false, nil
 	}
@@ -374,11 +375,12 @@ func PublicSettingsWithGateway(user model.AuthUser) (model.PublicSetting, error)
 	if err != nil || !ok {
 		return settings, err
 	}
-	models := parseGatewayModels(account.Models)
+	models, categories := parseGatewayModels(account.Models)
 	if len(models) == 0 {
 		return settings, nil
 	}
 	settings.ModelChannel.AvailableModels = models
+	settings.ModelChannel.ModelCategories = categories
 	settings.ModelChannel.DefaultTextModel = repairDefaultModel(settings.ModelChannel.DefaultTextModel, models, isTextModelName)
 	settings.ModelChannel.DefaultImageModel = repairDefaultModel(settings.ModelChannel.DefaultImageModel, models, isImageModelName)
 	settings.ModelChannel.DefaultVideoModel = repairDefaultModel(settings.ModelChannel.DefaultVideoModel, models, isVideoModelName)
@@ -627,7 +629,7 @@ func prepareGatewayLogin(result gatewayLoginResult) (model.AuthSession, model.Ga
 		return model.AuthSession{}, model.GatewayAccount{}, nil, "", err
 	}
 	account.UserID = user.ID
-	account.Models = encodeGatewayModels(fetched.Models)
+	account.Models = encodeGatewayModels(fetched.Models, fetched.Categories)
 	account.ModelsSource = fetched.Source
 	account, err = repository.SaveGatewayAccount(account)
 	if err != nil {
@@ -851,68 +853,68 @@ func isGatewayEndpointMissingError(err error) bool {
 
 func fetchGatewayModels(account model.GatewayAccount) (gatewayFetchResult, error) {
 	if account.Provider == model.GatewayProviderSite {
-		models, err := fetchSiteGatewayModels(account)
+		models, categories, err := fetchSiteGatewayModels(account)
 		if err == nil && len(models) > 0 {
-			return gatewayFetchResult{Models: models, Source: "site"}, nil
+			return gatewayFetchResult{Models: models, Categories: categories, Source: "site"}, nil
 		}
 	} else {
-		models, err := fetchMainSubscribedGatewayModels(account)
+		models, categories, err := fetchMainSubscribedGatewayModels(account)
 		if err != nil {
 			return gatewayFetchResult{}, err
 		}
 		if len(models) > 0 {
-			return gatewayFetchResult{Models: models, Source: "subscription"}, nil
+			return gatewayFetchResult{Models: models, Categories: categories, Source: "subscription"}, nil
 		}
 	}
-	models, err := fetchGatewayModelList(account.BaseURL, account.APIKey)
+	models, categories, err := fetchGatewayModelList(account.BaseURL, account.APIKey)
 	if err != nil {
 		return gatewayFetchResult{}, err
 	}
-	return gatewayFetchResult{Models: models, Source: "gateway"}, nil
+	return gatewayFetchResult{Models: models, Categories: categories, Source: "gateway"}, nil
 }
 
-func fetchSiteGatewayModels(account model.GatewayAccount) ([]string, error) {
+func fetchSiteGatewayModels(account model.GatewayAccount) ([]string, map[string]string, error) {
 	headers := gatewaySiteHeaders(account.SiteHost)
 	if len(headers) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	response, err := gatewayJSON(http.MethodGet, apiBaseURL(account.BaseURL)+"/api/dist/site/models", headers, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer response.Body.Close()
 	return decodeGatewayModels(response, "model_name", "modelName", "model", "id", "name")
 }
 
-func fetchMainSubscribedGatewayModels(account model.GatewayAccount) ([]string, error) {
+func fetchMainSubscribedGatewayModels(account model.GatewayAccount) ([]string, map[string]string, error) {
 	response, err := gatewayJSON(http.MethodGet, apiBaseURL(account.BaseURL)+gatewaySubscribedModelsPath(), gatewayCookieHeaders(account), nil)
 	if err != nil {
 		if gatewayErr, ok := err.(safeMessageError); ok && strings.Contains(gatewayErr.message, "404") {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	defer response.Body.Close()
 	return decodeGatewayModels(response, "model_name", "modelName", "id", "name")
 }
 
-func fetchGatewayModelList(baseURL string, apiKey string) ([]string, error) {
+func fetchGatewayModelList(baseURL string, apiKey string) ([]string, map[string]string, error) {
 	if strings.TrimSpace(apiKey) == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	headers := map[string]string{"Authorization": "Bearer " + strings.TrimPrefix(apiKey, "Bearer ")}
 	response, err := gatewayJSON(http.MethodGet, runtimeGatewayBaseURL(baseURL)+"/models", headers, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer response.Body.Close()
 	return decodeGatewayModels(response, "id", "model", "name")
 }
 
-func decodeGatewayModels(response *http.Response, names ...string) ([]string, error) {
+func decodeGatewayModels(response *http.Response, names ...string) ([]string, map[string]string, error) {
 	var payload any
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows := extractGatewayItems(payload)
 	models := make([]gatewayModelRow, 0, len(rows))
@@ -923,7 +925,8 @@ func decodeGatewayModels(response *http.Response, names ...string) ([]string, er
 		}
 		models = append(models, gatewayModelRow{ID: firstNonEmpty(values...), Category: anyString(row["category"])})
 	}
-	return normalizeGatewayModels(models), nil
+	list, categories := normalizeGatewayModels(models)
+	return list, categories, nil
 }
 
 func gatewayJSON(method string, requestURL string, headers map[string]string, body []byte) (*http.Response, error) {
@@ -972,21 +975,29 @@ func gatewayHTTPError(statusCode int, body []byte) string {
 	return fmt.Sprintf("网关请求失败：%d", statusCode)
 }
 
-func normalizeGatewayModels(rows []gatewayModelRow) []string {
+func normalizeGatewayModels(rows []gatewayModelRow) ([]string, map[string]string) {
 	set := map[string]bool{}
+	categories := map[string]string{}
 	for _, row := range rows {
 		name := strings.TrimSpace(row.ID)
-		if name == "" || isIgnoredGatewayModel(name) {
+		category := strings.ToLower(strings.TrimSpace(row.Category))
+		if name == "" || isIgnoredGatewayModel(name) || category == "embedding" || category == "rerank" {
 			continue
 		}
 		set[name] = true
+		if category != "" && categories[name] == "" {
+			categories[name] = category
+		}
 	}
 	result := make([]string, 0, len(set))
 	for name := range set {
 		result = append(result, name)
 	}
 	sort.Strings(result)
-	return result
+	if len(categories) == 0 {
+		categories = nil
+	}
+	return result, categories
 }
 
 func isIgnoredGatewayModel(modelName string) bool {
@@ -1485,17 +1496,28 @@ func anyBool(value any) bool {
 	}
 }
 
-func encodeGatewayModels(models []string) string {
-	data, _ := json.Marshal(models)
+func encodeGatewayModels(models []string, categories map[string]string) string {
+	rows := make([]gatewayModelRow, 0, len(models))
+	for _, id := range models {
+		rows = append(rows, gatewayModelRow{ID: id, Category: categories[id]})
+	}
+	data, _ := json.Marshal(rows)
 	return string(data)
 }
 
-func parseGatewayModels(value string) []string {
-	var models []string
-	if value != "" {
-		_ = json.Unmarshal([]byte(value), &models)
+func parseGatewayModels(value string) ([]string, map[string]string) {
+	if value == "" {
+		return nil, nil
 	}
-	return uniqueModelNames(models)
+	var names []string
+	if err := json.Unmarshal([]byte(value), &names); err == nil {
+		return uniqueModelNames(names), nil
+	}
+	var rows []gatewayModelRow
+	if err := json.Unmarshal([]byte(value), &rows); err == nil {
+		return normalizeGatewayModels(rows)
+	}
+	return nil, nil
 }
 
 func containsString(values []string, value string) bool {

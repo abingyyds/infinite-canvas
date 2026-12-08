@@ -29,8 +29,9 @@ type ModelCost struct {
 
 // PublicModelChannelSetting 公开模型渠道配置。
 type PublicModelChannelSetting struct {
-	AvailableModels    []string    `json:"availableModels"`
-	ModelCosts         []ModelCost `json:"modelCosts"`
+	AvailableModels    []string          `json:"availableModels"`
+	ModelCategories    map[string]string `json:"modelCategories,omitempty"`
+	ModelCosts         []ModelCost       `json:"modelCosts"`
 	DefaultModel       string      `json:"defaultModel"`
 	DefaultImageModel  string      `json:"defaultImageModel"`
 	DefaultVideoModel  string      `json:"defaultVideoModel"`

@@ -12,6 +12,15 @@ import { readVideoTaskId, type VideoResponse } from "./video-response";
 
 let allowCustom = true;
 
+function hostedModelCapability(name: string, category?: string) {
+    const value = (category || "").trim().toLowerCase();
+    if (value.includes("video")) return "video" as const;
+    if (value.includes("image")) return "image" as const;
+    if (value.includes("audio")) return "audio" as const;
+    if (value === "chat" || value === "completion" || value === "responses" || value === "text") return "text" as const;
+    return guessCapability(name);
+}
+
 export async function configureHostedModels() {
     setBrowserReferenceUpload((source, signal) => getHostedAccount().user ? uploadHostedReference(source, signal) : undefined);
     if (getHostedAccount().user) {
@@ -24,7 +33,7 @@ export async function configureHostedModels() {
     if (!getHostedAccount().user || !available.length) return;
     const preferred = [catalog.defaultImageModel, catalog.defaultVideoModel, catalog.defaultTextModel].filter((model) => available.includes(model));
     const models = [...new Set([...preferred, ...available])].map((name) => {
-        const capability = name === catalog.defaultImageModel ? "image" : name === catalog.defaultVideoModel ? "video" : name === catalog.defaultTextModel ? "text" : guessCapability(name);
+        const capability = name === catalog.defaultImageModel ? "image" : name === catalog.defaultVideoModel ? "video" : name === catalog.defaultTextModel ? "text" : hostedModelCapability(name, catalog.modelCategories?.[name]);
         return {
             name,
             capability,
