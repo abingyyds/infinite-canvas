@@ -713,6 +713,29 @@ for (const video of videoFixtures) {
     });
 }
 
+for (const id of ["openai-video", "openai-multimodal-video"]) {
+    const fixture = fixtures.find((item) => item.id === id)!;
+    for (const contentUrl of ["https://gateway.example/v1/videos/task-1/content", "/v1/videos/task-1/content?download=1"]) {
+        fixture.cases.push({
+            name: "任务返回 /content 代理地址时带鉴权下载成品：" + contentUrl,
+            input: { taskId: "task-1" },
+            steps: [
+                { method: "get", url: root + "/v1/videos/task-1", headers: bearer, response: { id: "task-1", status: "completed", video_url: contentUrl } },
+                { method: "get", url: root + "/v1/videos/task-1/content", headers: bearer, responseType: "blob", response: videoBlob },
+            ],
+            result: { status: "completed", result: videoBlob },
+        });
+    }
+    fixture.cases.push({
+        name: "任务返回外部直链时直接返回 URL，不附带鉴权下载",
+        input: { taskId: "task-1" },
+        steps: [
+            { method: "get", url: root + "/v1/videos/task-1", headers: bearer, response: { id: "task-1", status: "completed", video_url: videoUrl } },
+        ],
+        result: { status: "completed", result: { url: videoUrl } },
+    });
+}
+
 const wan = fixtures.find((fixture) => fixture.id === "wan-video")!;
 const wanModes = [
     {

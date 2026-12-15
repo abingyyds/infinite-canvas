@@ -118,16 +118,25 @@ function unwrap(payload) {
 
 if (taskId) {
     const path = "/videos/" + encodeURIComponent(taskId);
+    const contentPath = path + "/content";
     const state = unwrap(await utils.http.get(path));
     if (["failed", "cancelled", "canceled", "expired"].includes(state.status)) {
         return { status: "failed" };
     }
-    const url = state.video_url || state.result_url || state.url || state.content?.video_url || state.content?.url;
-    if (url) {
+    const url =
+        state.video_url ||
+        state.result_url ||
+        state.url ||
+        state.content?.video_url ||
+        state.content?.url;
+    const isContentUrl =
+        typeof url === "string" &&
+        url.split(/[?#]/, 1)[0].endsWith(contentPath);
+    if (url && !isContentUrl) {
         return { status: "completed", result: { url } };
     }
-    if (state.status === "completed") {
-        const result = await utils.http.get(path + "/content", { responseType: "blob" });
+    if (isContentUrl || state.status === "completed") {
+        const result = await utils.http.get(contentPath, { responseType: "blob" });
         return { status: "completed", result };
     }
     return { status: "pending" };
