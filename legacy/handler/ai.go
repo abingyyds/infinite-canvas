@@ -795,23 +795,34 @@ func aiUpstreamErrorDetail(body []byte) string {
 		return ""
 	}
 	var payload struct {
-		Msg     string `json:"msg"`
-		Message string `json:"message"`
-		Detail  string `json:"detail"`
-		Error   struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
+		Msg        string          `json:"msg"`
+		Message    string          `json:"message"`
+		Detail     string          `json:"detail"`
+		FailReason string          `json:"fail_reason"`
+		Error      json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal(body, &payload); err == nil {
-		if payload.Error.Message != "" {
-			if detail := friendlyUpstreamError(payload.Error.Code, payload.Error.Message); detail != "" {
-				return safeUpstreamText(detail)
+		if len(payload.Error) > 0 {
+			var errText string
+			if json.Unmarshal(payload.Error, &errText) == nil && strings.TrimSpace(errText) != "" {
+				return safeUpstreamText(errText)
 			}
-			if payload.Error.Code != "" {
-				return safeUpstreamText(payload.Error.Code + " " + payload.Error.Message)
+			var errObj struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
 			}
-			return safeUpstreamText(payload.Error.Message)
+			if json.Unmarshal(payload.Error, &errObj) == nil && errObj.Message != "" {
+				if detail := friendlyUpstreamError(errObj.Code, errObj.Message); detail != "" {
+					return safeUpstreamText(detail)
+				}
+				if errObj.Code != "" {
+					return safeUpstreamText(errObj.Code + " " + errObj.Message)
+				}
+				return safeUpstreamText(errObj.Message)
+			}
+		}
+		if payload.FailReason != "" {
+			return safeUpstreamText(payload.FailReason)
 		}
 		if payload.Detail != "" {
 			return safeUpstreamText(payload.Detail)

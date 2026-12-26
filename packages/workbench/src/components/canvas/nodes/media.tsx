@@ -4,7 +4,7 @@ import { Music2, RefreshCw, Video } from "lucide-react";
 import type { CanvasNodeContentProps } from "@infinite-canvas/plugin-sdk";
 import { nodeRetry } from "@infinite-canvas/plugin-sdk/builtin";
 import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
-import { getPluginErrorMessage } from "@infinite-canvas/shared/plugins";
+import { canvasCommandErrorMessage } from "@workbench/lib/canvas/canvas-generation-helpers";
 import { MediaPlayer } from "@workbench/components/media-player";
 import { readNodeResource } from "@workbench/lib/canvas/node-registry";
 import { hasNodeMedia } from "@workbench/lib/media-source";
@@ -27,7 +27,7 @@ export function MediaContent({ ctx }: CanvasNodeContentProps) {
                 onClick={(event) => {
                     event.stopPropagation();
                     void ctx.commands.execute(nodeRetry, { nodeId: node.id }, { scope: ctx.scope }).catch((error) => {
-                        if (!ctx.scope.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error);
+                        if (!ctx.scope.signal.aborted) toast.error(canvasCommandErrorMessage(error), workbenchMessageOptions.error);
                     });
                 }}
                 onMouseDown={(event) => event.stopPropagation()}

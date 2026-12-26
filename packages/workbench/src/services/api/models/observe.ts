@@ -77,7 +77,8 @@ export function observeModels(adapter: ModelAdapter): ModelAdapter {
         try {
             const result = await action(kind === "text" ? undefined : (entry) => upstream.push(entry));
             const failed = kind === "video-query" && (result as { status: string }).status === "failed";
-            call.finish(failed ? "failed" : "success", undefined, failed ? modelErrorMessages.MODEL_TASK_FAILED : undefined, failed ? "MODEL_TASK_FAILED" : undefined, failed ? undefined : describe(result), kind === "text" ? undefined : upstream);
+            const failedMessage = failed ? (result as { error?: string }).error || modelErrorMessages.MODEL_TASK_FAILED : undefined;
+            call.finish(failed ? "failed" : "success", undefined, failedMessage, failed ? "MODEL_TASK_FAILED" : undefined, failed ? undefined : describe(result), kind === "text" ? undefined : upstream);
             return result;
         } catch (error) {
             call.fail(error, kind === "text" ? undefined : upstream);

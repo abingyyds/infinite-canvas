@@ -5,6 +5,7 @@ import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import type { CanvasNodeContentProps, CanvasNodeContext, ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
 import { canvasApply, nodeRetry, nodeSetTextContent } from "@infinite-canvas/plugin-sdk/builtin";
 import { getPluginErrorMessage } from "@infinite-canvas/shared/plugins";
+import { canvasCommandErrorMessage } from "@workbench/lib/canvas/canvas-generation-helpers";
 import { CanvasResourceMentionTextarea } from "../canvas-resource-mention-textarea";
 import { CanvasNodeBatchFrame } from "../canvas-node-batch-frame";
 import { buildNodeMentionReferences } from "@workbench/lib/canvas/canvas-resource-references";
@@ -49,7 +50,7 @@ export function TextContent({ ctx }: CanvasNodeContentProps) {
     if (!texts.length && !content && node.metadata?.status === "loading") return <TextSlotStatus ctx={ctx} text={{ id: node.id, content: "", status: "loading" }} />;
     if (!texts.length && node.metadata?.status === "error") return <div className="flex max-w-[260px] flex-col items-center gap-3 px-5 text-center">
         <div className="text-xs leading-5 text-destructive">{node.metadata.errorDetails || "生成失败"}</div>
-        <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} onClick={(event) => { event.stopPropagation(); void ctx.commands.execute(nodeRetry, { nodeId: node.id }, { scope: ctx.scope }).catch((error) => { if (!ctx.scope.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); }); }}>
+        <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} onClick={(event) => { event.stopPropagation(); void ctx.commands.execute(nodeRetry, { nodeId: node.id }, { scope: ctx.scope }).catch((error) => { if (!ctx.scope.signal.aborted) toast.error(canvasCommandErrorMessage(error), workbenchMessageOptions.error); }); }}>
             <RefreshCw className="size-3.5" />重试
         </button>
     </div>;

@@ -1,5 +1,5 @@
 import { defaultConfig, resolveModelForCapability, type AiConfig } from "@workbench/stores/use-config-store";
-import { PluginError } from "@infinite-canvas/shared/plugins";
+import { PluginError, getPluginErrorMessage } from "@infinite-canvas/shared/plugins";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 
 import { canvasMediaReferences } from "@workbench/lib/canvas/canvas-node-factory";
@@ -75,13 +75,20 @@ export function hasResumableVideoTask(projectId: string, node: ReadonlyCanvasNod
     return !localMode && !!task && !task.paused && isWebVideoTaskOwner(projectId, node, task);
 }
 
-export function resetWebVideoSubmission(node: CanvasNodeData): CanvasNodeData {
+export function canvasCommandErrorMessage(error: unknown) {
+    if (error instanceof ModelExecutionError) return error.message;
+    if (error instanceof PluginError && error.cause instanceof ModelExecutionError) return error.cause.message;
+    return getPluginErrorMessage(error);
+}
+
+export function resetWebVideoSubmission(node: CanvasNodeData, errorDetails?: string): CanvasNodeData {
     if (!node.metadata?.webVideoSubmissionId) return node;
     const metadata = { ...node.metadata };
     delete metadata.webVideoSubmissionId;
     if (node.type === CanvasNodeType.Video && !metadata.webVideoTask) {
-        metadata.status = hasNodeMedia(node) ? "success" : "error";
-        metadata.errorDetails = "未取得视频任务编号，请先核对已提交的生成，再决定是否重新生成。";
+        const hasMedia = hasNodeMedia(node);
+        metadata.status = hasMedia ? "success" : "error";
+        metadata.errorDetails = hasMedia ? undefined : errorDetails || "未取得视频任务编号，请先核对已提交的生成，再决定是否重新生成。";
     }
     return { ...node, metadata };
 }

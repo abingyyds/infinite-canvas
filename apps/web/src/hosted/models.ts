@@ -8,7 +8,7 @@ import { setManagedBrowserChannel } from "@infinite-canvas/workbench/stores/use-
 import { getHostedAccount, goRequest, hostedGroupId, jsonRequest, loadHostedSettings, refreshHostedAccount } from "./api";
 import { downloadHostedImage, hostedModelJson, hostedReference, modelBlob, queryHostedVideo, requireHostedLogin, uploadHostedReference } from "./media";
 import { hostedImageTasks, imageSubmissionPayload, runHostedImageTask, submitHostedImageRequest } from "./image-tasks";
-import { readVideoTaskId, type VideoResponse } from "./video-response";
+import { readVideoErrorMessage, readVideoTaskId, type VideoResponse } from "./video-response";
 
 let allowCustom = true;
 
@@ -76,7 +76,11 @@ async function submitVideo({ call, prompt, images, videos = [], audios = [], opt
     };
     const result = await hostedModelJson<VideoResponse>("/api/v1/videos", jsonRequest(payload, signal));
     const id = readVideoTaskId(result);
-    if (!id) throw new ModelExecutionError("MODEL_RESULT_MISSING", "网关未返回视频任务编号，请在渠道记录中核对");
+    if (!id) {
+        const detail = readVideoErrorMessage(result);
+        if (detail) throw new ModelExecutionError("MODEL_FAILED", detail);
+        throw new ModelExecutionError("MODEL_RESULT_MISSING", "网关未返回视频任务编号，请在渠道记录中核对");
+    }
     return { id };
 }
 

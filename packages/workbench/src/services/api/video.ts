@@ -32,9 +32,7 @@ export async function waitForVideoGenerationTask(config: AiConfig | (() => Promi
         const state = await pollVideoGenerationTask(current, task, options);
         if (state.status === "completed") return state.result;
         if (state.status === "failed") {
-            const error = new Error(state.error);
-            error.name = "VideoTaskFailed";
-            throw error;
+            throw new ModelExecutionError("MODEL_TASK_FAILED", state.error || undefined);
         }
         if (attempt === 119) break;
         await delay(2500, options?.signal);
@@ -43,7 +41,7 @@ export async function waitForVideoGenerationTask(config: AiConfig | (() => Promi
 }
 
 export function isVideoTaskFailed(error: unknown) {
-    return error instanceof Error && error.name === "VideoTaskFailed";
+    return error instanceof ModelExecutionError && error.code === "MODEL_TASK_FAILED";
 }
 
 export function isLocalVideoPending(error: unknown) {

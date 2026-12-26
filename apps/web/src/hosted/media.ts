@@ -93,7 +93,7 @@ export async function queryHostedVideo(id: string, model: string, signal?: Abort
     if (!response.ok || !raw) upstreamPayload(raw, response.status);
     const result = (raw?.data && typeof raw.data === "object" ? raw.data : raw) as VideoResponse;
     const status = readVideoStatus(result);
-    if (status && failedStates.has(status)) return { status: "failed", error: readVideoErrorMessage(result) || "视频生成失败" };
+    if (status && failedStates.has(status)) return { status: "failed", error: readVideoErrorMessage(result, true) || "视频生成失败" };
     upstreamPayload(raw);
     const url = readVideoUrl(result);
     if (status && !completeStates.has(status)) return { status: "pending" };

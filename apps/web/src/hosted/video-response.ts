@@ -11,6 +11,9 @@ export type VideoResponse = {
     data?: VideoResponse | null;
     progress?: number;
     fail_reason?: string;
+    failed_reason?: string;
+    failure_reason?: string;
+    task_status_msg?: string;
     message?: string;
     msg?: string;
     detail?: string;
@@ -49,8 +52,8 @@ export function readVideoUrl(payload: VideoResponse) {
     return readStructuredVideoUrl(payload);
 }
 
-export function readVideoErrorMessage(payload: VideoResponse) {
-    return readStructuredErrorText(payload);
+export function readVideoErrorMessage(payload: VideoResponse, trusted = false) {
+    return readStructuredErrorText(payload, 0, trusted);
 }
 
 function* iteratePayloads(payload: VideoResponse | null | undefined): Generator<VideoResponse> {
@@ -123,18 +126,21 @@ function readStructuredErrorText(value: unknown, depth = 0, trusted = false): st
         readStructuredErrorText(error?.message, depth + 1, true),
         readStructuredErrorText(error?.code, depth + 1, true),
         readStructuredErrorText(value.fail_reason, depth + 1, true),
-        readStructuredErrorText(value.message, depth + 1),
-        readStructuredErrorText(value.msg, depth + 1),
+        readStructuredErrorText(value.failed_reason, depth + 1, true),
+        readStructuredErrorText(value.failure_reason, depth + 1, true),
+        readStructuredErrorText(value.task_status_msg, depth + 1, true),
+        readStructuredErrorText(value.message, depth + 1, trusted),
+        readStructuredErrorText(value.msg, depth + 1, trusted),
         readStructuredErrorText(value.detail, depth + 1, true),
-        readStructuredErrorText(value.content, depth + 1),
+        readStructuredErrorText(value.content, depth + 1, trusted),
         readStructuredErrorText(value.result_url, depth + 1),
         readStructuredErrorText(value.local_preview_url, depth + 1),
         readStructuredErrorText(value.url, depth + 1),
         readStructuredErrorText(value.video_url, depth + 1),
         readStructuredErrorText(value.videoUrl, depth + 1),
-        readStructuredErrorText(value.result, depth + 1),
-        readStructuredErrorText(value.output, depth + 1),
-        readStructuredErrorText(value.data, depth + 1),
+        readStructuredErrorText(value.result, depth + 1, trusted),
+        readStructuredErrorText(value.output, depth + 1, trusted),
+        readStructuredErrorText(value.data, depth + 1, trusted),
     ]);
 }
 
@@ -148,7 +154,7 @@ function parseStructuredValue(value: string) {
 }
 
 function looksLikeErrorText(value: string) {
-    return /fail|error|invalid|denied|reject|forbidden|unauthori|quota|limit|timeout|timed out|expired|unsupported|missing|insufficient|exceed|violation|policy|unable|cannot|can't|could not|bad request|internal|unavailable|wrong|cancell?ed|abort|拒绝|失败|错误|超时|过期|无效|限制|不足|不支持|缺少|异常|违规/i.test(
+    return /fail|error|invalid|denied|reject|forbidden|unauthori|quota|limit|timeout|timed out|expired|unsupported|missing|insufficient|exceed|violation|policy|moderation|safety|sensitive|blocked|unable|cannot|can't|could not|bad request|internal|unavailable|wrong|cancell?ed|abort|拒绝|失败|错误|超时|过期|无效|限制|不足|不支持|缺少|异常|违规|审核|安全|敏感|未通过/i.test(
         value,
     );
 }
