@@ -255,6 +255,13 @@
     body {
         @apply bg-background text-foreground;
     }
+    :is(button, [role="button"], [data-slot="button"]) {
+        cursor: pointer;
+
+        &:is(:disabled, [aria-disabled="true"], [data-disabled]) {
+            cursor: not-allowed;
+        }
+    }
     #root {
         color: var(--workbench-elevated-text);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
