@@ -1,5 +1,7 @@
 package model
 
+import "encoding/json"
+
 type UserRole string
 
 const (
@@ -47,14 +49,15 @@ type UserList struct {
 
 // AuthUser 用户公开信息。
 type AuthUser struct {
-	ID          string   `json:"id"`
-	Username    string   `json:"username"`
-	DisplayName string   `json:"displayName"`
-	AvatarURL   string   `json:"avatarUrl"`
-	Role        UserRole `json:"role"`
-	Credits     int      `json:"credits"`
-	CreatedAt   string   `json:"createdAt"`
-	UpdatedAt   string   `json:"updatedAt"`
+	ID              string   `json:"id"`
+	Username        string   `json:"username"`
+	GatewayUsername string   `json:"gatewayUsername,omitempty"`
+	DisplayName     string   `json:"displayName"`
+	AvatarURL       string   `json:"avatarUrl"`
+	Role            UserRole `json:"role"`
+	Credits         int      `json:"credits"`
+	CreatedAt       string   `json:"createdAt"`
+	UpdatedAt       string   `json:"updatedAt"`
 }
 
 // AuthSession 登录会话信息。
@@ -64,15 +67,24 @@ type AuthSession struct {
 }
 
 func PublicUser(user User) AuthUser {
+	var extra struct {
+		Gateway struct {
+			Username string `json:"username"`
+		} `json:"gateway"`
+	}
+	if user.Extra != "" {
+		_ = json.Unmarshal([]byte(user.Extra), &extra)
+	}
 	return AuthUser{
-		ID:          user.ID,
-		Username:    user.Username,
-		DisplayName: user.DisplayName,
-		AvatarURL:   user.AvatarURL,
-		Role:        user.Role,
-		Credits:     user.Credits,
-		CreatedAt:   user.CreatedAt,
-		UpdatedAt:   user.UpdatedAt,
+		ID:              user.ID,
+		Username:        user.Username,
+		GatewayUsername: extra.Gateway.Username,
+		DisplayName:     user.DisplayName,
+		AvatarURL:       user.AvatarURL,
+		Role:            user.Role,
+		Credits:         user.Credits,
+		CreatedAt:       user.CreatedAt,
+		UpdatedAt:       user.UpdatedAt,
 	}
 }
 

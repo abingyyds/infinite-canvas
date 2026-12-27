@@ -7,6 +7,7 @@ export type HostedUser = {
     id: string;
     displayName: string;
     username: string;
+    gatewayUsername?: string;
     role: "user" | "admin" | "guest";
     credits: number;
 };

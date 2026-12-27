@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { Wallet } from "lucide-react";
+import { UserRound, Wallet } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { applicationActions } from "@infinite-canvas/plugin-sdk/builtin";
@@ -39,7 +39,14 @@ function HostedAccountAction() {
     const { pathname, search } = useLocation();
     return (
         <div className="flex min-w-0 items-center gap-1.5">
-            {user && <span className="inline-flex shrink-0 items-center gap-1 text-xs" title="站点额度"><Wallet size={14} />{user.credits.toLocaleString("zh-CN")}</span>}
+            {user && (user.gatewayUsername ? (
+                <span className="inline-flex items-center gap-1 text-xs" title={user.gatewayUsername}>
+                    <UserRound size={14} aria-hidden />
+                    <span className="max-w-20 truncate sm:max-w-36">{user.gatewayUsername}</span>
+                </span>
+            ) : (
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs" title="站点额度"><Wallet size={14} />{user.credits.toLocaleString("zh-CN")}</span>
+            ))}
             {user?.role === "admin" && !expired && <a href="/admin" className="shrink-0 rounded-md px-2 py-1 text-sm hover:bg-accent">管理后台</a>}
             {user && !expired ? <Button size="sm" variant="ghost" onClick={logoutHosted} title={user.displayName || user.username}>退出</Button>
                 : pathname !== "/login" && <Link to={`/login?redirect=${encodeURIComponent(pathname + search)}`} className="shrink-0 rounded-md px-2 py-1 text-sm hover:bg-accent">{expired ? "重新登录" : "登录"}</Link>}
