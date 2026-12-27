@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lexer, walkTokens } from "marked";
 import { builtinCallScripts } from "@infinite-canvas/model-runtime/call-scripts/builtin";
+import { buildModelApiUrl } from "@infinite-canvas/model-runtime/script";
 import type { CallScript } from "@infinite-canvas/shared/models";
 
 // 只运行真实脚本 main；网络、流事件与素材转换使用固定样例，不需要账号。
@@ -14,6 +15,10 @@ const audioUrl = "https://cdn.example/audio.mp3";
 const imageData = "data:image/png;base64,AA==";
 const videoData = "data:video/mp4;base64,AA==";
 const audioData = "data:audio/wav;base64,AA==";
+const localImage = "asset://images/image%3Aabc";
+const localVideo = "asset://media/video%3Adef";
+const localAudio = "asset://media/audio%3Aghi";
+const publicVideoUrl = "https://cdn.example/uploaded-video.mp4";
 const imageBlob = new Blob(["image"], { type: "image/png" });
 const videoBlob = new Blob(["video"], { type: "video/mp4" });
 const audioBlob = new Blob(["audio"], { type: "audio/mpeg" });
@@ -32,6 +37,7 @@ const options = {
 
 type Input = {
     model?: string;
+    baseUrl?: string;
     images?: string[];
     videos?: string[];
     audios?: string[];
@@ -72,11 +78,12 @@ async function checkCase(script: CallScript, sample: Case) {
     const main = new Function(script.source + "\nreturn main;")();
     let result: unknown;
     let failure: unknown;
+    const baseUrl = sample.input?.baseUrl ?? root + "/v1";
     try {
         result = await main({
             capability: script.capability,
             model: "test-model",
-            baseUrl: root + "/v1",
+            baseUrl,
             apiKey: "test-key",
             prompt: "测试提示词",
             systemPrompt: "请用中文回答",
@@ -90,9 +97,9 @@ async function checkCase(script: CallScript, sample: Case) {
             utils: {
                 request,
                 http: {
-                    url: (path: string) => root + "/v1" + path,
-                    post: (path: string, data: unknown, config: Partial<Request> = {}) => request({ method: "post", url: root + "/v1" + path, headers: bearer, data, ...config }),
-                    get: (path: string, config: Partial<Request> = {}) => request({ method: "get", url: root + "/v1" + path, headers: bearer, ...config }),
+                    url: (path: string) => buildModelApiUrl(baseUrl, path),
+                    post: (path: string, data: unknown, config: Partial<Request> = {}) => request({ method: "post", url: buildModelApiUrl(baseUrl, path), headers: bearer, data, ...config }),
+                    get: (path: string, config: Partial<Request> = {}) => request({ method: "get", url: buildModelApiUrl(baseUrl, path), headers: bearer, ...config }),
                 },
                 stream: async (value: Request, onEvent: (event: unknown) => void) => {
                     const events = await request({ ...value, method: "post" }) as unknown[];
@@ -104,12 +111,12 @@ async function checkCase(script: CallScript, sample: Case) {
                     return source === videoUrl ? videoBlob : source === audioUrl ? audioBlob : imageBlob;
                 },
                 toDataUrl: async (source: string) => {
-                    assert.ok([imageUrl, lastImageUrl, imageData, "blob:image", "blob:video", "blob:audio"].includes(source), "未知素材输入");
-                    return source === "blob:video" ? videoData : source === "blob:audio" ? audioData : imageData;
+                    assert.ok([imageUrl, lastImageUrl, imageData, "blob:image", "blob:video", "blob:audio", localImage, localAudio].includes(source), "未知素材输入");
+                    return source === "blob:video" ? videoData : source === "blob:audio" || source === localAudio ? audioData : imageData;
                 },
                 toPublicUrl: async (source: string) => {
-                    assert.ok([imageUrl, lastImageUrl, videoUrl, audioUrl].includes(source), "未知公开素材");
-                    return source;
+                    assert.ok([imageUrl, lastImageUrl, videoUrl, audioUrl, localVideo].includes(source), "未知公开素材");
+                    return source === localVideo ? publicVideoUrl : source;
                 },
                 markdownImages: (text: string) => {
                     const urls: string[] = [];
@@ -803,6 +810,53 @@ for (const input of [
     wan.cases.push({ name: "缺少模型要求的素材时阻止创建", input, steps: [], error: /SCRIPT_/ });
 }
 
+const seedance = fixtures.find((fixture) => fixture.id === "seedance-video")!;
+seedance.cases.push({
+    name: "本地工作区素材转换后再提交，保留上游素材 ID",
+    input: { images: [localImage, "asset://asset-id"], videos: [localVideo], audios: [localAudio] },
+    steps: [{
+        method: "post", url: root + "/api/v3/contents/generations/tasks", headers: bearer,
+        data: {
+            model: "test-model",
+            content: [
+                { type: "text", text: "测试提示词" },
+                { type: "image_url", image_url: { url: imageData }, role: "reference_image" },
+                { type: "image_url", image_url: { url: "asset://asset-id" }, role: "reference_image" },
+                { type: "video_url", video_url: { url: publicVideoUrl }, role: "reference_video" },
+                { type: "audio_url", audio_url: { url: audioData }, role: "reference_audio" },
+            ],
+            duration: 6,
+            resolution: "720p",
+            ratio: "16:9",
+            generate_audio: true,
+            watermark: false,
+        },
+        response: { id: "task-1" },
+    }],
+    result: { id: "task-1" },
+});
+for (const arkBase of ["https://ark.cn-beijing.volces.com/api/v3", "https://ark.cn-beijing.volces.com/api/plan/v3/"]) {
+    const cleanBase = arkBase.replace(/\/+$/, "");
+    seedance.cases.push({
+        name: `保留方舟版本路径 ${cleanBase}`,
+        input: { baseUrl: arkBase },
+        steps: [{
+            method: "post", url: cleanBase + "/contents/generations/tasks", headers: bearer,
+            data: {
+                model: "test-model",
+                content: [{ type: "text", text: "测试提示词" }],
+                duration: 6,
+                resolution: "720p",
+                ratio: "16:9",
+                generate_audio: true,
+                watermark: false,
+            },
+            response: { id: "task-1" },
+        }],
+        result: { id: "task-1" },
+    });
+}
+
 const kling = fixtures.find((fixture) => fixture.id === "kling-video")!;
 for (const images of [[imageUrl], [imageUrl, lastImageUrl]]) {
     kling.cases.push({
@@ -910,6 +964,18 @@ for (const response of [{ status: "expired" }, { status: "done", video: { url: v
         result: { status: "failed" },
     });
 }
+
+test("buildModelApiUrl 保留已有版本前缀（如火山方舟 /api/v3 与 /api/plan/v3）", () => {
+    assert.equal(buildModelApiUrl("https://api.openai.com", "/models"), "https://api.openai.com/v1/models");
+    assert.equal(buildModelApiUrl("https://api.openai.com/v1/", "/images/generations"), "https://api.openai.com/v1/images/generations");
+    assert.equal(buildModelApiUrl("https://ark.cn-beijing.volces.com/api/v3", "/models"), "https://ark.cn-beijing.volces.com/api/v3/models");
+    assert.equal(buildModelApiUrl("https://ark.cn-beijing.volces.com/api/v3", "/chat/completions"), "https://ark.cn-beijing.volces.com/api/v3/chat/completions");
+    assert.equal(buildModelApiUrl("https://ark.cn-beijing.volces.com/api/plan/v3", "/images/generations"), "https://ark.cn-beijing.volces.com/api/plan/v3/images/generations");
+    assert.equal(buildModelApiUrl("https://ark.cn-beijing.volces.com/api/plan/v3/", "/models"), "https://ark.cn-beijing.volces.com/api/plan/v3/models");
+    assert.equal(buildModelApiUrl("https://open.bigmodel.cn/api/paas/v4", "/chat/completions"), "https://open.bigmodel.cn/api/paas/v4/chat/completions");
+    assert.equal(buildModelApiUrl("https://proxy.example/gateway", "/models"), "https://proxy.example/gateway/v1/models");
+    assert.equal(buildModelApiUrl("http://v3", "/models"), "http://v3/v1/models");
+});
 
 test("每个内置脚本都有独立输入输出样例，且 ID 不重复", () => {
     const actual = builtinCallScripts.map((script) => script.id).sort();
