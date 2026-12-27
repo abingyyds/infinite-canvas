@@ -9,6 +9,7 @@ import { getPluginErrorMessage } from "@infinite-canvas/shared/plugins";
 import { GripHorizontal, Puzzle } from "lucide-react";
 
 import { canvasThemes } from "@workbench/lib/canvas-theme";
+import { NODE_TOOLBAR_GAP, NODE_TOOLBAR_HEIGHT } from "@workbench/lib/canvas/canvas-node-geometry";
 import { getNodeDefinition, getNodePluginId, readNodeResource, useNodeRegistryVersion } from "@workbench/lib/canvas/node-registry";
 import { buildNodeContext } from "@workbench/lib/canvas/plugin-node-context";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
@@ -245,10 +246,12 @@ export const CanvasNode = React.memo(function CanvasNode({
         const center = Math.max(inset, Math.min(x, panelViewport.width - inset));
         const y = panelViewport.y + data.position.y * scale;
         const bottom = panelViewport.height - panelViewport.bottomInset - margin;
-        const maxHeight = Math.max(0, bottom - margin);
+        // 面板和工具栏都不随画布缩放。空间不足时允许面板滚动，不能盖住工具栏的点击区域。
+        const aboveBottom = Math.min(bottom, y - NODE_TOOLBAR_GAP - NODE_TOOLBAR_HEIGHT - margin);
+        const maxHeight = Math.max(0, aboveBottom - margin, bottom - Math.max(margin, y));
         const height = Math.min(panelHeight, maxHeight);
         const below = y + data.height * scale;
-        const above = y - height - margin;
+        const above = aboveBottom - height;
         const preferredTop = below + height > bottom && above >= margin ? above : below;
         const top = Math.max(margin, Math.min(preferredTop, bottom - height));
         panelStyle = {

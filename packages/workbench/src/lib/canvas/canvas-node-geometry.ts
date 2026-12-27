@@ -1,6 +1,9 @@
 import { CanvasNodeType, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { type ConnectionHandle, type ViewportTransform } from "@workbench/types/canvas";
 
+export const NODE_TOOLBAR_HEIGHT = 48;
+export const NODE_TOOLBAR_GAP = 14;
+
 export function getConnectionTargetAnchor(node: CanvasNodeData, current: ConnectionHandle) {
     return {
         x: current.handleType === "source" ? node.position.x : node.position.x + node.width,

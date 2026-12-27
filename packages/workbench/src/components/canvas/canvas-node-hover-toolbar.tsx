@@ -7,6 +7,7 @@ import { CanvasSegments } from "./canvas-segments";
 import { Ellipsis } from "lucide-react";
 
 import { canvasThemes } from "@workbench/lib/canvas-theme";
+import { NODE_TOOLBAR_GAP, NODE_TOOLBAR_HEIGHT } from "@workbench/lib/canvas/canvas-node-geometry";
 import { getNodeDefinition, readNodeResource } from "@workbench/lib/canvas/node-registry";
 import { formatBytes, getDataUrlByteSize } from "@workbench/lib/image-utils";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
@@ -42,7 +43,7 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
 
     const activeNode = node;
     const left = viewport.x + (node.position.x + node.width / 2) * viewport.k;
-    const top = viewport.y + node.position.y * viewport.k - 14;
+    const top = viewport.y + node.position.y * viewport.k - NODE_TOOLBAR_GAP;
     const isImage = node.type === CanvasNodeType.Image;
     const hasImage = isImage && readNodeResource(node, "render")?.kind === "image";
 
@@ -89,9 +90,9 @@ export function CanvasNodeHoverToolbar({ node, viewport, onKeep, onLeave, extraT
                     initial={{ opacity: 0, y: 6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     transition={MOTION_POPOVER_SPRING}
-                    className="flex h-12 origin-bottom items-center overflow-visible rounded-[18px] border text-[15px] shadow-lg"
+                    className="flex origin-bottom items-center overflow-visible rounded-[18px] border text-[15px] shadow-lg"
                     data-node-toolbar={node.id}
-                    style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
+                    style={{ height: NODE_TOOLBAR_HEIGHT, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
                 >
                     <CanvasToolbarContent target={{ location: "canvas.nodeToolbar", nodeId: node.id }} items={toolbarTools} showLabels={!isImage || preferences.showLabels} />
                 </motion.div>
