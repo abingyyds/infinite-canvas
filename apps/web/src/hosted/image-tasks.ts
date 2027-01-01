@@ -72,8 +72,13 @@ export function imageSubmissionPayload<T extends object>(response: Response, bod
     try { return upstreamPayload<T>(body, response.status); }
     catch (error) {
         const envelope = body as { code?: unknown; msg?: unknown } | null;
-        const rejectedByGo = (envelope?.code === 1 || envelope?.code === "1")
-            && (envelope.msg === "算力点不足" || envelope.msg === "未登录或权限不足");
+        const msg = typeof envelope?.msg === "string" ? envelope.msg : "";
+        const rejectedByGo = (envelope?.code === 1 || envelope?.code === "1") && (
+            msg === "算力点不足"
+            || msg === "未登录或权限不足"
+            // Go 代理把上游 401 转成 502 防止前端误登出，但这属于明确的鉴权拒绝，不是提交结果未知。
+            || (response.status === 502 && msg.startsWith("AI 接口鉴权失败"))
+        );
         // 网关也可能用 HTTP 200 返回一个泛化的请求失败。提交是否到达上游仍未确认。
         if ((response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409) || rejectedByGo) {
             return { rejected: error instanceof Error ? error.message : "生图请求未受理" };

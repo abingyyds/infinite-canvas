@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1410,12 +1411,34 @@ func findGatewayAutoKey(items []map[string]any) gatewayKey {
 		if prefix != "" && !strings.HasPrefix(name, prefix) {
 			continue
 		}
+		if !isUsableGatewayKey(item) {
+			continue
+		}
 		key := normalizeGatewayAPIKey(anyString(item["key"]))
 		if key != "" {
 			return gatewayKey{Key: key, ID: anyString(item["id"])}
 		}
 	}
 	return gatewayKey{}
+}
+
+func isUsableGatewayKey(item map[string]any) bool {
+	if raw, exists := item["status"]; exists && raw != nil {
+		switch strings.ToLower(strings.TrimSpace(anyString(raw))) {
+		case "", "1", "enabled", "active":
+		default:
+			return false
+		}
+	}
+	if raw, exists := item["enabled"]; exists && raw != nil && !anyBool(raw) {
+		return false
+	}
+	if raw, exists := item["expired_time"]; exists && raw != nil {
+		if expiredAt, err := strconv.ParseInt(strings.TrimSpace(anyString(raw)), 10, 64); err == nil && expiredAt > 0 && expiredAt <= time.Now().Unix() {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeGatewayAPIKey(key string) string {
